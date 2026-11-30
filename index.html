@@ -175,6 +175,9 @@
     <button class="btn btn-primary btn-full" id="btn-start" disabled onclick="startEval()">
       평가 시작하기 →
     </button>
+    <button type="button" class="fix-link" onclick="openFixRequest('info')">
+      이미 제출했는데 잘못 등록하셨나요? <b>정정 요청하기</b>
+    </button>
   </div>
 </div>
 
@@ -233,6 +236,12 @@
     </button>
     <button class="btn btn-outline btn-full" style="margin-top:10px" onclick="location.reload()">
       처음으로 돌아가기
+    </button>
+
+    <!-- 정정 요청 (매장명·성명·사번 자동 채움) -->
+    <button type="button" class="fix-box" onclick="openFixRequest('done')">
+      잘못 제출하셨나요? <b>정정 요청하기</b>
+      <span>매장명·성명·사번이 자동으로 채워집니다</span>
     </button>
   </div>
 </div>
