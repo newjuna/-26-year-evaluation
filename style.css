@@ -742,7 +742,7 @@ body {
 /* ============================================================
    정정(반려) 요청
    ============================================================ */
-#screen-info { padding-bottom: calc(var(--bh) + 34px); }
+#screen-info { padding-bottom: calc(var(--bh) + 34px + env(safe-area-inset-bottom, 0px)); }
 .fix-link {
   display: block; width: 100%; background: none; border: none; margin-top: 8px; padding: 2px 0;
   font-size: 12px; color: var(--g500); font-family: inherit; cursor: pointer; text-align: center;

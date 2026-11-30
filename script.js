@@ -244,6 +244,10 @@ function fillSelect(id, opts, placeholder) {
 }
 
 function show(id) { const el = document.getElementById(id); if (el) el.style.display = ''; }
+// 사용자가 입력한 글자를 화면(innerHTML)에 넣을 때 태그로 해석되지 않게 변환
+function escHtml(s) {
+  return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
 function hide(id) { const el = document.getElementById(id); if (el) el.style.display = 'none'; }
 
 // ============================================================
@@ -259,33 +263,69 @@ function checkReady() {
   if (btn) btn.disabled = !ok;
 
   const empNum = document.getElementById('inp-empid')?.value.trim();
-  if (ok && empNum) checkDuplicate('AD' + empNum, selectedOrg.store, selectedHalf);
+  if (ok && empNum) {
+    checkDuplicate('AD' + empNum, selectedOrg.store, selectedHalf);
+  } else {
+    // 입력이 덜 된 상태: 진행 중인 확인은 무효화하고 이전 경고는 숨김
+    clearTimeout(dupTimer); dupSeq++;
+    const msg = document.getElementById('dup-msg');
+    if (msg) msg.style.display = 'none';
+  }
 }
 
 let dupTimer = null;
+let dupSeq = 0;   // 가장 최근 입력에 대한 응답만 반영하기 위한 번호
+
+// 서버에 중복 여부 확인: true(중복) / false(없음) / null(확인 실패)
+async function fetchDuplicate(empId, store, half) {
+  try {
+    const res = await fetch(`${GAS_URL}?mode=duplicate&empId=${encodeURIComponent(empId)}&store=${encodeURIComponent(store)}&half=${encodeURIComponent(half)}`);
+    const json = await res.json();
+    return json.ok ? !!json.isDuplicate : null;
+  } catch(_) { return null; }
+}
+
+function applyDupResult(isDup, empId, store, half) {
+  const msg = document.getElementById('dup-msg');
+  const btn = document.getElementById('btn-start');
+  if (isDup === true) {
+    msg.textContent = `⚠️ [${half}] "${store}" / ${empId}로 이미 제출된 평가가 있습니다.`;
+    msg.style.display = 'block';
+    if (btn) btn.disabled = true;
+  } else {
+    msg.style.display = 'none';
+  }
+}
+
 function checkDuplicate(empId, store, half) {
   clearTimeout(dupTimer);
+  const seq = ++dupSeq;
   dupTimer = setTimeout(async () => {
-    try {
-      const res = await fetch(`${GAS_URL}?mode=duplicate&empId=${encodeURIComponent(empId)}&store=${encodeURIComponent(store)}&half=${encodeURIComponent(half)}`);
-      const json = await res.json();
-      const msg = document.getElementById('dup-msg');
-      if (half !== selectedHalf) return;  // 응답 도착 전에 반기를 바꾼 경우 무시
-      if (json.ok && json.isDuplicate) {
-        msg.textContent = `⚠️ [${half}] "${store}" / ${empId}로 이미 제출된 평가가 있습니다.`;
-        msg.style.display = 'block';
-        document.getElementById('btn-start').disabled = true;
-      } else {
-        msg.style.display = 'none';
-      }
-    } catch(_) {}
+    const isDup = await fetchDuplicate(empId, store, half);
+    if (seq !== dupSeq) return;   // 그 사이 입력이 바뀌었으면 이 응답은 버림
+    applyDupResult(isDup, empId, store, half);
   }, 600);
 }
 
 // ============================================================
-// 평가 시작
+// 평가 시작 — 시작 직전에 중복 여부를 한 번 더 확인
+// (확인이 끝나기 전에 눌러서, 사진을 다 올린 뒤에야 중복으로 막히는 일 방지)
 // ============================================================
-function startEval() {
+async function startEval() {
+  const btn   = document.getElementById('btn-start');
+  const empId = 'AD' + (document.getElementById('inp-empid')?.value.trim() || '');
+  const store = selectedOrg.store, half = selectedHalf;
+  if (btn) {
+    if (btn.dataset.busy === '1') return;
+    btn.dataset.busy = '1'; btn.disabled = true;
+    btn.dataset.label = btn.dataset.label || btn.innerHTML;
+    btn.innerHTML = '확인 중...';
+  }
+  clearTimeout(dupTimer); dupSeq++;
+  const isDup = await fetchDuplicate(empId, store, half);
+  if (btn) { btn.innerHTML = btn.dataset.label; btn.dataset.busy = ''; btn.disabled = false; }
+  if (isDup === true) { applyDupResult(true, empId, store, half); return; }
+
   answers = {};
   EVAL_ITEMS.forEach(item => { answers[item.id] = { score: null, photoUrl: '', photoUrls: [], photoPreviews: [], memo: '' }; });
   currentIdx = 0;
@@ -405,7 +445,11 @@ function pickLevel(btn) {
   // 6번 위험성평가: '상'/'중' → 상반기 통합점검일 입력, '하' → 미흡 사유 메모
   if (qid === ICHK_QID) {
     if (lv === '하') {
-      clearIchk();
+      // 통합점검일만 지우고, 미흡 사유는 입력칸에 적힌 내용을 그대로 유지 ('하'를 두 번 눌러도 안 지워짐)
+      answers[qid].ichk = { date: '', none: false };
+      syncIchkMemo();
+      showIchk(false);
+      answers[qid].memo = memoInput.value;
       memoLbl.textContent = '📝 미흡 사유 (선택)';
       memoInput.placeholder = '간략히 적어주세요';
       mb.classList.add('open');
@@ -486,9 +530,9 @@ function buildSubmitSummary() {
       <span class="summary-grade" style="border-color:${gradeColor};color:${gradeColor}">${grade}</span>
     </div>
     <div class="summary-info">
-      <span>평가기간: ${selectedHalf}</span>
-      <span>${selectedOrg.hq === '본사' ? '팀' : '매장'}: ${selectedOrg.store}</span>
-      <span>${document.getElementById('inp-name').value}</span>
+      <span>평가기간: ${escHtml(selectedHalf)}</span>
+      <span>${selectedOrg.hq === '본사' ? '팀' : '매장'}: ${escHtml(selectedOrg.store)}</span>
+      <span>${escHtml(document.getElementById('inp-name').value)}</span>
     </div>
     <div class="summary-items">${rows}</div>`;
 }
@@ -989,7 +1033,7 @@ function checkDraft() {
       <div class="confirm-icon">📝</div>
       <div class="confirm-title">작성하던 평가가 있어요</div>
       <div class="confirm-desc">
-        ${draft.half ? '[' + draft.half + '] ' : ''}${draft.selectedOrg?.store || ''} · ${draft.empName || ''}<br>
+        ${draft.half ? '[' + escHtml(draft.half) + '] ' : ''}${escHtml(draft.selectedOrg?.store || '')} · ${escHtml(draft.empName || '')}<br>
         <span style="font-size:12px;color:#999">저장 시각: ${timeStr}</span>
         ${draft.photoDropped ? '<br><span style="font-size:11px;color:#E60012">※ 사진은 용량 문제로 복원되지 않습니다</span>' : ''}
       </div>
@@ -1015,7 +1059,8 @@ function restoreDraft(draft) {
   markGuideSeen();
 
   selectedOrg = draft.selectedOrg || { hq:'', dept:'', team:'', store:'' };
-  if (draft.half) setHalf(draft.half);   // 예전 임시저장(반기 정보 없음)은 현재 월 기준 기본값 유지
+  // 반기 정보가 없는 임시저장 = 이전 버전(상반기 전용)에서 만든 것 → 상반기로 복원
+  setHalf(draft.half || '상반기');
   answers = draft.answers || {};
   // photoPreviews 누락 방어
   EVAL_ITEMS.forEach(item => {
@@ -1290,11 +1335,12 @@ function openFixRequest(from) {
       const json = await res.json();
       if (!json.ok) {
         send.disabled = false; send.textContent = '요청 보내기';
-        if (json.error === 'TOO_SOON') return showErr('방금 같은 요청을 보내셨어요. 10분 뒤에 다시 시도해 주세요.');
+        if (json.error === 'TOO_SOON') return showErr('같은 매장으로 방금 요청을 보내셨어요. 10분 뒤에 다시 시도해 주세요.');
+        if (json.error === 'BUSY')     return showErr('요청이 많아 잠시 후 다시 시도해 주세요.');
         return showErr('전송에 실패했습니다. 잠시 후 다시 시도해 주세요. (' + (json.message || json.error || '서버 오류') + ')');
       }
       ov.remove();
-      showFixDone();
+      showFixDone(json.notified !== false);
     } catch(ex) {
       send.disabled = false; send.textContent = '요청 보내기';
       showErr('네트워크 오류로 전송하지 못했습니다. 잠시 후 다시 시도해 주세요.');
@@ -1302,14 +1348,19 @@ function openFixRequest(from) {
   };
 }
 
-function showFixDone() {
+function showFixDone(notified) {
   const pop = document.createElement('div');
   pop.className = 'confirm-overlay';
+  const body = notified
+    ? `<div class="confirm-icon">📨</div>
+       <div class="confirm-title">정정 요청을 보냈어요</div>
+       <div class="confirm-desc">담당자가 확인 후 처리하면<br>다시 제출할 수 있습니다.<br>전화는 안 하셔도 돼요.</div>`
+    : `<div class="confirm-icon">📝</div>
+       <div class="confirm-title">요청이 접수됐어요</div>
+       <div class="confirm-desc">요청은 기록됐지만 담당자 알림이<br><b>전달되지 않았습니다.</b><br>안전보건팀 담당자에게 직접 알려주세요.</div>`;
   pop.innerHTML = `
     <div class="confirm-box">
-      <div class="confirm-icon">📨</div>
-      <div class="confirm-title">정정 요청을 보냈어요</div>
-      <div class="confirm-desc">담당자가 확인 후 처리하면<br>다시 제출할 수 있습니다.<br>전화는 안 하셔도 돼요.</div>
+      ${body}
       <button class="btn btn-primary btn-full" id="fix-done-ok">확인</button>
     </div>`;
   document.body.appendChild(pop);
