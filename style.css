@@ -71,6 +71,17 @@ body {
 .hq-btn:active { transform: scale(.97); }
 .hq-btn.sel { background: var(--navy); border-color: var(--navy); color: #fff; }
 
+/* ── 평가 기간(상/하반기) 버튼 ── */
+.half-btn {
+  padding: 14px 8px; border: 2px solid var(--g200); border-radius: 14px;
+  background: #fff; font-size: 15px; font-weight: 800; color: var(--g700);
+  cursor: pointer; font-family: inherit; line-height: 1.35; text-align: center;
+  transition: all .15s; -webkit-tap-highlight-color: transparent;
+}
+.half-btn:active { transform: scale(.97); }
+.half-btn .half-sub { font-size: 11px; font-weight: 600; opacity: .7; }
+.half-btn.sel { background: #E60012; border-color: #E60012; color: #fff; }
+
 /* ── Select ── */
 .select-box { position: relative; }
 .select-box select {

@@ -45,6 +45,7 @@ let orgTree = {};
 let answers = {};
 let currentIdx = 0;
 let selectedOrg = { hq:'', dept:'', team:'', store:'' };
+let selectedHalf = '';   // '상반기' | '하반기'
 let signCanvas, signCtx, isDrawing = false, hasSigned = false;
 let orgLoaded = false;
 let guideStepsAllShown = false;
@@ -54,6 +55,8 @@ let guideStepsAllShown = false;
 // ============================================================
 document.addEventListener('DOMContentLoaded', () => {
   // 서명 화면 제거했으므로 initSignCanvas 호출 안 함
+  // 평가 기간 기본값: 현재 월 기준 (1~6월 상반기, 7~12월 하반기). 사용자가 바꿀 수 있음
+  setHalf(new Date().getMonth() >= 6 ? '하반기' : '상반기');
   startGuideAndLoad();
   // 임시저장 확인 (가이드 스텝 다 나온 뒤 약간 늦게)
   setTimeout(checkDraft, 3500);
@@ -99,6 +102,21 @@ async function loadOrgTree() {
   }
   orgLoaded = true;
   tryActivateGuideBtn();
+}
+
+// ============================================================
+// 평가 기간(상/하반기) 선택
+// ============================================================
+function setHalf(half) {
+  selectedHalf = (half === '상반기' || half === '하반기') ? half : '';
+  document.querySelectorAll('.half-btn').forEach(b => {
+    b.classList.toggle('sel', b.dataset.half === selectedHalf);
+  });
+}
+
+function selectHalf(btn) {
+  setHalf(btn.dataset.half);
+  checkReady();  // 반기가 바뀌면 중복 여부도 다시 확인
 }
 
 // ============================================================
@@ -198,7 +216,8 @@ function hide(id) { const el = document.getElementById(id); if (el) el.style.dis
 // 시작 버튼 활성화 조건
 // ============================================================
 function checkReady() {
-  const ok = selectedOrg.hq && selectedOrg.dept && selectedOrg.team &&
+  const ok = selectedHalf &&
+             selectedOrg.hq && selectedOrg.dept && selectedOrg.team &&
              selectedOrg.store &&
              document.getElementById('inp-empid')?.value.trim() &&
              document.getElementById('inp-name')?.value.trim();
@@ -206,19 +225,20 @@ function checkReady() {
   if (btn) btn.disabled = !ok;
 
   const empNum = document.getElementById('inp-empid')?.value.trim();
-  if (ok && empNum) checkDuplicate('AD' + empNum, selectedOrg.store);
+  if (ok && empNum) checkDuplicate('AD' + empNum, selectedOrg.store, selectedHalf);
 }
 
 let dupTimer = null;
-function checkDuplicate(empId, store) {
+function checkDuplicate(empId, store, half) {
   clearTimeout(dupTimer);
   dupTimer = setTimeout(async () => {
     try {
-      const res = await fetch(`${GAS_URL}?mode=duplicate&empId=${encodeURIComponent(empId)}&store=${encodeURIComponent(store)}`);
+      const res = await fetch(`${GAS_URL}?mode=duplicate&empId=${encodeURIComponent(empId)}&store=${encodeURIComponent(store)}&half=${encodeURIComponent(half)}`);
       const json = await res.json();
       const msg = document.getElementById('dup-msg');
+      if (half !== selectedHalf) return;  // 응답 도착 전에 반기를 바꾼 경우 무시
       if (json.ok && json.isDuplicate) {
-        msg.textContent = `⚠️ "${store}" / ${empId}로 이미 제출된 평가가 있습니다.`;
+        msg.textContent = `⚠️ [${half}] "${store}" / ${empId}로 이미 제출된 평가가 있습니다.`;
         msg.style.display = 'block';
         document.getElementById('btn-start').disabled = true;
       } else {
@@ -404,6 +424,7 @@ function buildSubmitSummary() {
       <span class="summary-grade" style="border-color:${gradeColor};color:${gradeColor}">${grade}</span>
     </div>
     <div class="summary-info">
+      <span>평가기간: ${selectedHalf}</span>
       <span>${selectedOrg.hq === '본사' ? '팀' : '매장'}: ${selectedOrg.store}</span>
       <span>${document.getElementById('inp-name').value}</span>
     </div>
@@ -698,7 +719,7 @@ async function submitEval() {
           method: 'POST',
           body: JSON.stringify({
             action: 'uploadPhoto', base64, mimeType: 'image/jpeg',
-            empId, store, org, questionId: qid, photoIndex: i + 1
+            empId, store, org, half: selectedHalf, questionId: qid, photoIndex: i + 1
           })
         });
         const r = await res.json();
@@ -725,7 +746,7 @@ async function submitEval() {
       };
     });
     const payload = {
-      action: 'submit', org, empName, empId, store,
+      action: 'submit', org, empName, empId, store, half: selectedHalf,
       answers: cleanAnswers, userAgent: navigator.userAgent,
     };
     const res  = await fetch(GAS_URL, { method:'POST', body: JSON.stringify(payload) });
@@ -850,6 +871,7 @@ function saveDraft() {
     const draft = {
       ts: Date.now(),
       selectedOrg: selectedOrg,
+      half: selectedHalf,
       empId: document.getElementById('inp-empid')?.value || '',
       empName: document.getElementById('inp-name')?.value || '',
       currentIdx: currentIdx,
@@ -864,7 +886,7 @@ function saveDraft() {
       const lite = JSON.parse(JSON.stringify(answers));
       Object.keys(lite).forEach(k => { if (lite[k].photoPreviews) lite[k].photoPreviews = []; });
       const draft = {
-        ts: Date.now(), selectedOrg, currentIdx,
+        ts: Date.now(), selectedOrg, half: selectedHalf, currentIdx,
         empId: document.getElementById('inp-empid')?.value || '',
         empName: document.getElementById('inp-name')?.value || '',
         answers: lite, started: true, photoDropped: true,
@@ -904,7 +926,7 @@ function checkDraft() {
       <div class="confirm-icon">📝</div>
       <div class="confirm-title">작성하던 평가가 있어요</div>
       <div class="confirm-desc">
-        ${draft.selectedOrg?.store || ''} · ${draft.empName || ''}<br>
+        ${draft.half ? '[' + draft.half + '] ' : ''}${draft.selectedOrg?.store || ''} · ${draft.empName || ''}<br>
         <span style="font-size:12px;color:#999">저장 시각: ${timeStr}</span>
         ${draft.photoDropped ? '<br><span style="font-size:11px;color:#E60012">※ 사진은 용량 문제로 복원되지 않습니다</span>' : ''}
       </div>
@@ -929,6 +951,7 @@ function restoreDraft(draft) {
   if (guide) guide.style.display = 'none';
 
   selectedOrg = draft.selectedOrg || { hq:'', dept:'', team:'', store:'' };
+  if (draft.half) setHalf(draft.half);   // 예전 임시저장(반기 정보 없음)은 현재 월 기준 기본값 유지
   answers = draft.answers || {};
   // photoPreviews 누락 방어
   EVAL_ITEMS.forEach(item => {
