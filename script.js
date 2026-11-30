@@ -294,6 +294,7 @@ function startEval() {
   updateProgress();
   updateNav();
   saveDraft();
+  maybeAutoFaq(EVAL_ITEMS[0].id);
 }
 
 // ============================================================
@@ -324,6 +325,7 @@ function buildCards() {
       <div class="card-body">
         <div class="criteria-box">${criteria}</div>
         ${guideHtml}
+        ${FAQ[item.id] ? `<button type="button" class="faq-btn" onclick="openFaq('${item.id}')">💬 자주 묻는 질문 <span class="faq-dot">필독</span></button>` : ''}
         <div class="action-row two-col">
           <button type="button" class="action-btn ex-btn" onclick="openExPopup('assets/examples/example_${idx+1}.png')">
             🖼 증빙 예시
@@ -348,6 +350,16 @@ function buildCards() {
             하<span class="lv-pt">0점</span>
           </button>
         </div>
+        ${item.id === ICHK_QID ? `
+        <div class="ichk-box" id="ichk-box">
+          <div class="ichk-title">📅 상반기 통합점검일</div>
+          <div class="ichk-help">상반기에 통합점검을 받은 날짜를 선택해 주세요.</div>
+          <div class="ichk-row">
+            <input type="date" id="ichk-date" class="ichk-date" onchange="onIchkDate(this.value)">
+            <button type="button" id="ichk-none" class="ichk-none" onclick="onIchkNone()">안 받음</button>
+          </div>
+          <div class="ichk-status" id="ichk-status"></div>
+        </div>` : ''}
         <div class="memo-box" id="memo-box-${item.id}">
           <div class="memo-lbl" id="memo-lbl-${item.id}">📝 미흡 사유 (선택)</div>
           <textarea id="memo-${item.id}" rows="2" placeholder="간략히 적어주세요"
@@ -390,7 +402,25 @@ function pickLevel(btn) {
   const memoLbl = document.getElementById(`memo-lbl-${qid}`);
   const memoInput = document.getElementById(`memo-${qid}`);
 
-  // 모든 항목 공통: '하' 선택 시에만 미흡 사유 메모 표시
+  // 6번 위험성평가: '상'/'중' → 상반기 통합점검일 입력, '하' → 미흡 사유 메모
+  if (qid === ICHK_QID) {
+    if (lv === '하') {
+      clearIchk();
+      memoLbl.textContent = '📝 미흡 사유 (선택)';
+      memoInput.placeholder = '간략히 적어주세요';
+      mb.classList.add('open');
+    } else {
+      mb.classList.remove('open');
+      memoInput.value = '';
+      showIchk(true);
+      syncIchkMemo();
+    }
+    updateProgress();
+    saveDraft();
+    return;
+  }
+
+  // 그 외 항목: '하' 선택 시에만 미흡 사유 메모 표시
   if (lv === '하') {
     memoLbl.textContent = '📝 미흡 사유 (선택)';
     memoInput.placeholder = '간략히 적어주세요';
@@ -412,8 +442,15 @@ function goNext() {
     g.classList.remove('shake'); void g.offsetWidth; g.classList.add('shake');
     return;
   }
+  if (item.id === ICHK_QID && !isIchkValid()) { warnIchk(); return; }
   if (currentIdx < EVAL_ITEMS.length - 1) showCard(currentIdx + 1);
   else {
+    // 제출 전 최종 확인: 6번 통합점검일 미입력이면 6번으로 이동
+    if (!isIchkValid()) {
+      showCard(EVAL_ITEMS.findIndex(i => i.id === ICHK_QID));
+      warnIchk();
+      return;
+    }
     // 최종 제출 화면 진입 시 요약 정보 표시
     buildSubmitSummary();
     showScreen('screen-sign');
@@ -463,6 +500,7 @@ function showCard(idx) {
   window.scrollTo(0, 0);
   updateProgress();
   updateNav();
+  maybeAutoFaq(EVAL_ITEMS[idx].id);
 }
 
 function updateProgress() {
@@ -1004,10 +1042,276 @@ function restoreDraft(draft) {
         if (a.score === '하' && mb) mb.classList.add('open');
       }
     }
-    if (a.memo) { const mi = document.getElementById(`memo-${item.id}`); if (mi) mi.value = a.memo; }
+    if (a.memo && !(item.id === ICHK_QID && a.score !== '하')) {
+      const mi = document.getElementById(`memo-${item.id}`); if (mi) mi.value = a.memo;
+    }
     renderPhotoPreviews(item.id);
   });
+  restoreIchkUI();
 
   showScreen('screen-eval');
   showCard(currentIdx);
+}
+
+// ============================================================
+// 자주 묻는 질문 팝업 (1·3·5·6번 항목)
+// - 항목 진입 시 자동 표시, 같은 항목은 30분 동안 다시 자동 표시 안 함
+// - 카드의 [💬 자주 묻는 질문] 버튼으로 언제든 다시 보기
+// ============================================================
+const FAQ = {
+  q01: { title: '기계·기구 설비 점검', qa: [
+    ['어떤 매장이 작성하나요?', 'E/V(승강기), E/S(에스컬레이터), 리프트 등 <b>안전인증 대상 설비를 보유한 매장</b>만 점검 이력을 작성합니다.'],
+    ['해당 설비가 없는 매장은요?', '<b>\'상\'</b>으로 체크하고, <b>소화기 또는 콘센트 커버 설치 사진</b> 등을 첨부해 주세요.'],
+  ]},
+  q03: { title: '산업재해 보고 및 응급조치', qa: [
+    ['어떤 사진을 올리나요?', '<b>사고경위서 사진 1장</b> 또는 <b>수시위험성평가 공유 서명록 사진 1장</b>을 첨부해 주세요.'],
+    ['재해가 없었던 매장은요?', '그냥 <b>\'상\'</b>으로 체크하면 됩니다.'],
+  ]},
+  q05: { title: '안전·보건관리자 협조', qa: [
+    ['비상대응훈련 제외 대상이 있나요?', '<b>2인 이하 매장</b>, <b>유통행사점</b>은 제외 대상입니다.<br>제외 대상 매장은 <b>\'상\'</b>으로 체크해 주세요.'],
+  ]},
+  q06: { title: '위험성평가 참여 및 실행', qa: [
+    ['무엇을 작성하나요?', '위험성평가는 <b>상·하반기 실적을 모두</b> 작성합니다.'],
+    ['하반기 실적은요?', '하반기에 <b>실행한 내역을 촬영</b>해 사진으로 첨부해 주세요.'],
+    ['상반기 실적은요?', '<b>\'상\' 또는 \'중\'</b>을 누르면 나오는 칸에 <b>상반기 통합점검 받은 날짜</b>를 적어주세요.<br>통합점검을 받지 않았다면 <b>[안 받음]</b>을 눌러주세요.'],
+  ]},
+};
+const FAQ_SEEN_KEY  = 'daiso_eval_faq_seen_v1';
+const FAQ_REPEAT_MS = 30 * 60 * 1000;   // 30분
+
+function getFaqSeen() {
+  try { return JSON.parse(localStorage.getItem(FAQ_SEEN_KEY) || '{}'); } catch(_) { return {}; }
+}
+function markFaqSeen(qid) {
+  try { const s = getFaqSeen(); s[qid] = Date.now(); localStorage.setItem(FAQ_SEEN_KEY, JSON.stringify(s)); } catch(_) {}
+}
+function maybeAutoFaq(qid) {
+  if (!FAQ[qid]) return;
+  const last = getFaqSeen()[qid] || 0;
+  if (Date.now() - last < FAQ_REPEAT_MS) return;
+  openFaq(qid, true);
+}
+
+function openFaq(qid, auto) {
+  const f = FAQ[qid];
+  if (!f) return;
+  const old = document.getElementById('faq-overlay');
+  if (old) old.remove();
+  const no = EVAL_ITEMS.findIndex(i => i.id === qid) + 1;
+  const pop = document.createElement('div');
+  pop.id = 'faq-overlay';
+  pop.className = 'faq-overlay';
+  pop.innerHTML = `
+    <div class="faq-pop">
+      <div class="faq-head">
+        <div class="faq-kicker">💬 자주 묻는 질문 · 항목 ${no}</div>
+        <div class="faq-title">${f.title}</div>
+      </div>
+      <div class="faq-body">
+        ${f.qa.map(([q, a]) => `<div class="faq-qa"><div class="faq-q">${q}</div><div class="faq-a">${a}</div></div>`).join('')}
+      </div>
+      <div class="faq-foot">
+        ${auto ? '<div class="faq-note">이 안내는 30분 동안 다시 뜨지 않아요</div>' : ''}
+        <button type="button" class="btn btn-primary btn-full" id="faq-ok">확인했습니다</button>
+      </div>
+    </div>`;
+  document.body.appendChild(pop);
+  document.getElementById('faq-ok').onclick = () => { markFaqSeen(qid); pop.remove(); };
+}
+
+// ============================================================
+// 6번 위험성평가 — 상반기 통합점검일 ('상'/'중' 선택 시 필수)
+// 저장: answers.q06.ichk = { date:'YYYY-MM-DD', none:true|false }
+//       answers.q06.memo = "상반기 통합점검일: 2026-05-04" | "상반기 통합점검: 안 받음"
+//       → 시트 q06_메모 열, PDF '평가의견'에 그대로 표시됨 (서버 수정 불필요)
+// ============================================================
+const ICHK_QID = 'q06';
+
+function getIchk() {
+  const a = answers[ICHK_QID];
+  if (!a) return { date: '', none: false };
+  if (!a.ichk) a.ichk = { date: '', none: false };
+  return a.ichk;
+}
+function showIchk(v) {
+  const box = document.getElementById('ichk-box');
+  if (box) box.classList.toggle('open', v);
+}
+function isIchkValid() {
+  const a = answers[ICHK_QID];
+  if (!a || (a.score !== '상' && a.score !== '중')) return true;
+  const c = getIchk();
+  return !!(c.date || c.none);
+}
+function syncIchkMemo() {
+  const a = answers[ICHK_QID];
+  if (!a) return;
+  const c = getIchk();
+  a.memo = c.none ? '상반기 통합점검: 안 받음' : c.date ? '상반기 통합점검일: ' + c.date : '';
+  const dateEl = document.getElementById('ichk-date');
+  const noneEl = document.getElementById('ichk-none');
+  const st     = document.getElementById('ichk-status');
+  if (dateEl) dateEl.value = c.date || '';
+  if (noneEl) noneEl.classList.toggle('sel', !!c.none);
+  if (st) {
+    st.className = 'ichk-status' + (a.memo ? ' ok' : '');
+    st.textContent = a.memo ? '✓ ' + a.memo : '';
+  }
+}
+function onIchkDate(v) {
+  const c = getIchk();
+  c.date = v || '';
+  if (c.date) c.none = false;
+  syncIchkMemo();
+  saveDraft();
+}
+function onIchkNone() {
+  const c = getIchk();
+  c.none = !c.none;
+  if (c.none) c.date = '';
+  syncIchkMemo();
+  saveDraft();
+}
+function clearIchk() {
+  const a = answers[ICHK_QID];
+  if (!a) return;
+  a.ichk = { date: '', none: false };
+  syncIchkMemo();
+  a.memo = '';
+  showIchk(false);
+}
+function warnIchk() {
+  const box = document.getElementById('ichk-box');
+  const st  = document.getElementById('ichk-status');
+  if (st) { st.className = 'ichk-status err'; st.textContent = "⚠ 상반기 통합점검일을 입력하거나 '안 받음'을 눌러주세요."; }
+  if (box) { box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake'); }
+}
+function restoreIchkUI() {
+  const a = answers[ICHK_QID];
+  if (a && (a.score === '상' || a.score === '중')) { showIchk(true); syncIchkMemo(); }
+}
+
+// ============================================================
+// 정정(반려) 요청 — 담당자 팀즈로 알림 (Apps Script 경유)
+// 팀즈 연결 주소는 Apps Script '스크립트 속성'에만 저장 (이 파일에는 없음)
+// ============================================================
+const FIX_REASONS = ['점수 잘못 선택', '사진 잘못 첨부', '소속·매장 잘못 입력', '기타'];
+
+function openFixRequest(from) {
+  const old = document.getElementById('fix-overlay');
+  if (old) old.remove();
+
+  const store   = selectedOrg.store || document.getElementById('inp-store')?.value.trim() || '';
+  const empName = document.getElementById('inp-name')?.value.trim() || '';
+  const empNum  = (document.getElementById('inp-empid')?.value.trim() || '').replace(/^AD/i, '');
+  let half   = selectedHalf || '하반기';
+  let reason = '';
+
+  const ov = document.createElement('div');
+  ov.id = 'fix-overlay';
+  ov.className = 'fix-overlay';
+  ov.innerHTML = `
+    <div class="fix-sheet">
+      <div class="fix-title">정정 요청</div>
+      <div class="fix-sub">담당자(안전보건팀)에게 바로 전달됩니다.<br>확인 후 기존 제출을 삭제하면 다시 제출할 수 있어요.</div>
+
+      <div class="field-label">평가 기간</div>
+      <div class="hq-grid fix-half">
+        <button type="button" class="half-btn" data-half="상반기">상반기</button>
+        <button type="button" class="half-btn" data-half="하반기">하반기</button>
+      </div>
+
+      <div class="field-label">매장명 <span class="req">*</span></div>
+      <input type="text" id="fix-store" class="text-input" maxlength="50" placeholder="매장명 (본사는 팀명)" autocomplete="off">
+
+      <div class="fix-two">
+        <div>
+          <div class="field-label">성명 <span class="req">*</span></div>
+          <input type="text" id="fix-name" class="text-input" maxlength="30" placeholder="이름" autocomplete="off">
+        </div>
+        <div>
+          <div class="field-label">사번 <span class="req">*</span></div>
+          <div class="empid-box">
+            <span class="empid-ad">AD</span>
+            <input type="text" id="fix-empid" inputmode="numeric" maxlength="10" placeholder="숫자만" autocomplete="off">
+          </div>
+        </div>
+      </div>
+
+      <div class="field-label">사유 (선택)</div>
+      <div class="fix-chips">${FIX_REASONS.map(r => `<button type="button" class="fix-chip" data-r="${r}">${r}</button>`).join('')}</div>
+      <textarea id="fix-detail" class="fix-detail" rows="2" maxlength="300" placeholder="추가로 남길 내용 (선택)"></textarea>
+
+      <div id="fix-err" class="alert-msg" style="display:none;margin-bottom:10px"></div>
+      <div class="fix-btns">
+        <button type="button" class="btn btn-gray" id="fix-cancel">취소</button>
+        <button type="button" class="btn btn-primary" id="fix-send">요청 보내기</button>
+      </div>
+    </div>`;
+  document.body.appendChild(ov);
+
+  document.getElementById('fix-store').value = store;
+  document.getElementById('fix-name').value  = empName;
+  document.getElementById('fix-empid').value = empNum;
+
+  const setFixHalf = h => {
+    half = h;
+    ov.querySelectorAll('.fix-half .half-btn').forEach(b => b.classList.toggle('sel', b.dataset.half === h));
+  };
+  setFixHalf(half);
+  ov.querySelectorAll('.fix-half .half-btn').forEach(b => { b.onclick = () => setFixHalf(b.dataset.half); });
+  ov.querySelectorAll('.fix-chip').forEach(b => {
+    b.onclick = () => {
+      reason = reason === b.dataset.r ? '' : b.dataset.r;
+      ov.querySelectorAll('.fix-chip').forEach(x => x.classList.toggle('sel', x.dataset.r === reason));
+    };
+  });
+  ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+  document.getElementById('fix-cancel').onclick = () => ov.remove();
+
+  document.getElementById('fix-send').onclick = async () => {
+    const err  = document.getElementById('fix-err');
+    const send = document.getElementById('fix-send');
+    const s = document.getElementById('fix-store').value.trim();
+    const n = document.getElementById('fix-name').value.trim();
+    const e = document.getElementById('fix-empid').value.trim().replace(/^AD/i, '');
+    const showErr = m => { err.textContent = m; err.style.display = 'block'; };
+    if (!s || !n || !e) return showErr('매장명, 성명, 사번을 모두 입력해 주세요.');
+    if (!/^\d{1,10}$/.test(e)) return showErr('사번은 AD 뒤 숫자만 입력해 주세요.');
+    err.style.display = 'none';
+    send.disabled = true; send.textContent = '보내는 중...';
+    try {
+      const res = await fetch(GAS_URL, { method: 'POST', body: JSON.stringify({
+        action: 'fixRequest', half, store: s, empName: n, empId: 'AD' + e,
+        reason, detail: document.getElementById('fix-detail').value.trim(),
+        from: from === 'done' ? '제출 완료 화면' : '첫 화면',
+        userAgent: navigator.userAgent
+      })});
+      const json = await res.json();
+      if (!json.ok) {
+        send.disabled = false; send.textContent = '요청 보내기';
+        if (json.error === 'TOO_SOON') return showErr('방금 같은 요청을 보내셨어요. 10분 뒤에 다시 시도해 주세요.');
+        return showErr('전송에 실패했습니다. 잠시 후 다시 시도해 주세요. (' + (json.message || json.error || '서버 오류') + ')');
+      }
+      ov.remove();
+      showFixDone();
+    } catch(ex) {
+      send.disabled = false; send.textContent = '요청 보내기';
+      showErr('네트워크 오류로 전송하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+    }
+  };
+}
+
+function showFixDone() {
+  const pop = document.createElement('div');
+  pop.className = 'confirm-overlay';
+  pop.innerHTML = `
+    <div class="confirm-box">
+      <div class="confirm-icon">📨</div>
+      <div class="confirm-title">정정 요청을 보냈어요</div>
+      <div class="confirm-desc">담당자가 확인 후 처리하면<br>다시 제출할 수 있습니다.<br>전화는 안 하셔도 돼요.</div>
+      <button class="btn btn-primary btn-full" id="fix-done-ok">확인</button>
+    </div>`;
+  document.body.appendChild(pop);
+  document.getElementById('fix-done-ok').onclick = () => pop.remove();
 }

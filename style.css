@@ -686,3 +686,99 @@ body {
   font-size: 13px; color: var(--g700); font-weight: 600;
   text-align: center; margin-top: 12px;
 }
+
+/* ============================================================
+   자주 묻는 질문 (1·3·5·6번 항목)
+   ============================================================ */
+.faq-btn {
+  display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%;
+  background: #fff8e6; border: 1.5px solid #f5c04a; color: #8a5a00; border-radius: 12px;
+  padding: 11px; font-size: 14px; font-weight: 800; font-family: inherit; cursor: pointer;
+  margin-bottom: 10px; -webkit-tap-highlight-color: transparent;
+}
+.faq-btn:active { transform: scale(.98); }
+.faq-dot { background: var(--red); color: #fff; border-radius: 999px; font-size: 10px; padding: 1px 7px; }
+.faq-overlay {
+  position: fixed; inset: 0; background: rgba(13,27,54,.7); z-index: 1150;
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+  animation: overlayIn .2s ease;
+}
+.faq-pop { background: #fff; border-radius: 20px; width: 100%; max-width: 400px; max-height: 88vh; overflow-y: auto; animation: popupIn .25s cubic-bezier(0.34,1.4,0.64,1); }
+.faq-head { background: var(--navy); color: #fff; padding: 16px 20px; }
+.faq-kicker { font-size: 12px; color: #ffb3b8; font-weight: 800; margin-bottom: 4px; }
+.faq-title { font-size: 17px; font-weight: 800; line-height: 1.4; }
+.faq-body { padding: 16px 20px 4px; }
+.faq-qa { margin-bottom: 14px; }
+.faq-q { display: flex; gap: 7px; font-size: 14px; font-weight: 800; color: var(--navy); margin-bottom: 5px; }
+.faq-q::before { content: "Q"; background: var(--red); color: #fff; border-radius: 6px; font-size: 11px; padding: 1px 6px; height: fit-content; margin-top: 1px; }
+.faq-a { font-size: 14px; color: var(--g700); line-height: 1.65; padding-left: 25px; word-break: keep-all; }
+.faq-a b { color: var(--red); }
+.faq-foot { padding: 6px 20px 20px; }
+.faq-note { font-size: 12px; color: var(--g500); text-align: center; margin-bottom: 10px; }
+
+/* ============================================================
+   6번 위험성평가 — 상반기 통합점검일
+   ============================================================ */
+.ichk-box { display: none; background: #f3f7ff; border: 1.5px solid #bcd0f5; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+.ichk-box.open { display: block; animation: slideDown .2s ease; }
+.ichk-title { font-size: 14px; font-weight: 800; color: var(--navy); margin-bottom: 3px; }
+.ichk-help { font-size: 12px; color: var(--g500); margin-bottom: 10px; line-height: 1.5; }
+.ichk-row { display: flex; gap: 8px; }
+.ichk-date {
+  flex: 1; min-width: 0; background: #fff; border: 1.5px solid var(--g300); border-radius: 10px;
+  padding: 10px 12px; font-size: 15px; font-family: inherit; color: var(--g900); outline: none;
+}
+.ichk-date:focus { border-color: var(--navy); }
+.ichk-none {
+  background: #fff; border: 1.5px solid var(--g300); border-radius: 10px; padding: 10px 14px;
+  font-size: 13px; font-weight: 800; color: var(--g700); font-family: inherit; white-space: nowrap; cursor: pointer;
+}
+.ichk-none.sel { background: var(--navy); border-color: var(--navy); color: #fff; }
+.ichk-status { font-size: 12px; font-weight: 700; margin-top: 8px; }
+.ichk-status:empty { display: none; }
+.ichk-status.ok  { color: #1f7a55; }
+.ichk-status.err { color: var(--red); }
+
+/* ============================================================
+   정정(반려) 요청
+   ============================================================ */
+#screen-info { padding-bottom: calc(var(--bh) + 34px); }
+.fix-link {
+  display: block; width: 100%; background: none; border: none; margin-top: 8px; padding: 2px 0;
+  font-size: 12px; color: var(--g500); font-family: inherit; cursor: pointer; text-align: center;
+}
+.fix-link b { color: var(--red); text-decoration: underline; }
+.fix-box {
+  display: block; width: 100%; margin-top: 16px; background: #fff; border: 1.5px dashed var(--g300);
+  border-radius: 12px; padding: 12px; font-size: 13px; color: var(--g700); font-family: inherit; cursor: pointer; line-height: 1.6;
+}
+.fix-box b { color: var(--red); text-decoration: underline; }
+.fix-box span { display: block; font-size: 11px; color: var(--g500); }
+.fix-overlay {
+  position: fixed; inset: 0; background: rgba(13,27,54,.62); z-index: 1150;
+  display: flex; align-items: flex-end; justify-content: center; animation: overlayIn .2s ease;
+}
+.fix-sheet {
+  background: #fff; width: 100%; max-width: 480px; max-height: 92vh; overflow-y: auto;
+  border-radius: 22px 22px 0 0; padding: 20px 18px calc(18px + env(safe-area-inset-bottom));
+}
+.fix-title { font-size: 18px; font-weight: 800; color: var(--navy); }
+.fix-sub { font-size: 12px; color: var(--g500); margin: 4px 0 16px; line-height: 1.55; }
+.fix-sheet .field-label { margin-top: 2px; }
+.fix-sheet .req { color: var(--red); }
+.fix-sheet .text-input, .fix-sheet .empid-box { margin-bottom: 12px; }
+.fix-half { margin-bottom: 12px; }
+.fix-half .half-btn { padding: 10px 8px; font-size: 14px; }
+.fix-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fix-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.fix-chip {
+  border: 1.5px solid var(--g200); background: #fff; border-radius: 999px; padding: 7px 12px;
+  font-size: 12px; font-weight: 700; color: var(--g700); font-family: inherit; cursor: pointer;
+}
+.fix-chip.sel { background: var(--navy); border-color: var(--navy); color: #fff; }
+.fix-detail {
+  width: 100%; border: 1.5px solid var(--g200); border-radius: 12px; padding: 10px 12px; font-size: 14px;
+  font-family: inherit; resize: none; outline: none; margin-bottom: 12px; line-height: 1.5;
+}
+.fix-detail:focus { border-color: var(--red); }
+.fix-btns { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; }
