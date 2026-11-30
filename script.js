@@ -63,10 +63,31 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // ============================================================
-// 가이드 팝업 — org.json은 빠르게 로드되므로 즉시 표시
+// 가이드 팝업 — 처음 접속한 기기에서만 자동 표시
+// 이후에는 상단 '가이드' 버튼으로만 열림
 // ============================================================
+const GUIDE_SEEN_KEY = 'daiso_eval_guide_seen_v1';
+
+function isGuideSeen() {
+  try { return !!localStorage.getItem(GUIDE_SEEN_KEY); } catch(_) { return false; }
+}
+function markGuideSeen() {
+  try { localStorage.setItem(GUIDE_SEEN_KEY, '1'); } catch(_) {}
+}
+
 function startGuideAndLoad() {
   loadOrgTree();  // GitHub assets/org.json 로드 (거의 즉시)
+
+  if (isGuideSeen()) {
+    // 이미 본 사용자: 팝업은 숨겨진 상태. 다시 열 때 바로 보이도록 스텝만 미리 표시
+    [0,1,2,3].forEach(i => {
+      const el = document.getElementById(`gs-${i}`);
+      if (el) { el.classList.remove('guide-step-hidden'); el.classList.add('guide-step-visible'); }
+    });
+    guideStepsAllShown = true;
+    tryActivateGuideBtn();
+    return;
+  }
 
   // 스텝 4개를 0.6초 간격으로 순차 등장 (팝업 등장 후 0.4초 뒤 시작)
   [0,1,2,3].forEach(i => {
@@ -86,6 +107,19 @@ function tryActivateGuideBtn() {
 
 function closeGuide() {
   document.getElementById('guide-overlay').style.display = 'none';
+  markGuideSeen();
+}
+
+// 상단 '가이드' 버튼 — 언제든 다시 보기
+function openGuide() {
+  [0,1,2,3].forEach(i => {
+    const el = document.getElementById(`gs-${i}`);
+    if (el) { el.classList.remove('guide-step-hidden'); el.classList.add('guide-step-visible'); }
+  });
+  guideStepsAllShown = true;
+  const btn = document.getElementById('guide-btn');
+  if (btn) { btn.disabled = false; btn.textContent = '확인'; }
+  document.getElementById('guide-overlay').style.display = 'flex';
 }
 
 // ============================================================
@@ -937,9 +971,10 @@ function checkDraft() {
 }
 
 function restoreDraft(draft) {
-  // 가이드 팝업 닫기
+  // 가이드 팝업 닫기 (임시저장이 있다는 건 이미 이용한 사용자 → 다음부터 자동 표시 안 함)
   const guide = document.getElementById('guide-overlay');
   if (guide) guide.style.display = 'none';
+  markGuideSeen();
 
   selectedOrg = draft.selectedOrg || { hq:'', dept:'', team:'', store:'' };
   if (draft.half) setHalf(draft.half);   // 예전 임시저장(반기 정보 없음)은 현재 월 기준 기본값 유지

@@ -29,6 +29,14 @@ body {
 }
 .logo { background: var(--red); color: #fff; font-weight: 900; font-size: 15px; padding: 3px 10px; border-radius: 6px; }
 .header-title { color: #fff; font-size: 14px; font-weight: 600; }
+.header-guide-btn {
+  background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.35);
+  border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 700;
+  font-family: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.header-guide-btn:active { transform: scale(.96); }
+/* 가이드를 이미 본 사용자: 접속 시 팝업 숨김 (가이드 버튼으로 다시 열 수 있음) */
+.guide-seen .guide-overlay { display: none; }
 
 /* ── 진행률 ── */
 .progress-wrap {
