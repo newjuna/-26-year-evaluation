@@ -356,24 +356,15 @@ function pickLevel(btn) {
   const memoLbl = document.getElementById(`memo-lbl-${qid}`);
   const memoInput = document.getElementById(`memo-${qid}`);
 
-  // q06(위험성평가)은 상/중/하 모두 메모 표시, 나머지는 '하'만
-  if (qid === 'q06') {
+  // 모든 항목 공통: '하' 선택 시에만 미흡 사유 메모 표시
+  if (lv === '하') {
+    memoLbl.textContent = '📝 미흡 사유 (선택)';
+    memoInput.placeholder = '간략히 적어주세요';
     mb.classList.add('open');
-    if (lv === '하') {
-      memoLbl.textContent = '📝 미흡 사유 (선택)';
-      memoInput.placeholder = '간략히 적어주세요';
-    } else {
-      memoLbl.textContent = '📝 메모 (선택)';
-      memoInput.placeholder = '예) 통합점검 받은 경우 점검일자 기입 (26/5/4)';
-    }
   } else {
-    if (lv === '하') {
-      mb.classList.add('open');
-    } else {
-      mb.classList.remove('open');
-      answers[qid].memo = '';
-      memoInput.value = '';
-    }
+    mb.classList.remove('open');
+    answers[qid].memo = '';
+    memoInput.value = '';
   }
   updateProgress();
   saveDraft();
@@ -975,8 +966,7 @@ function restoreDraft(draft) {
       if (btn) {
         btn.classList.add('sel');
         const mb = document.getElementById(`memo-box-${item.id}`);
-        if (item.id === 'q06') { if (mb) mb.classList.add('open'); }
-        else if (a.score === '하' && mb) mb.classList.add('open');
+        if (a.score === '하' && mb) mb.classList.add('open');
       }
     }
     if (a.memo) { const mi = document.getElementById(`memo-${item.id}`); if (mi) mi.value = a.memo; }
