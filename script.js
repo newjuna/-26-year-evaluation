@@ -367,7 +367,7 @@ function buildCards() {
         ${guideHtml}
         ${FAQ[item.id] ? `<button type="button" class="faq-btn" onclick="openFaq('${item.id}')">💬 자주 묻는 질문 <span class="faq-dot">필독</span></button>` : ''}
         <div class="action-row two-col">
-          <button type="button" class="action-btn ex-btn" onclick="openExPopup('assets/examples/example_${idx+1}.png')">
+          <button type="button" class="action-btn ex-btn" onclick="openExPopup('${item.id}')">
             🖼 증빙 예시
           </button>
           <button type="button" class="action-btn photo-add-btn" onclick="openPhotoSheet('${item.id}')">
@@ -415,22 +415,132 @@ function toggleEx(qid) {
   w.classList.toggle('open');
 }
 
-function openExPopup(src) {
-  // 이미 팝업 있으면 제거
+// ============================================================
+// 증빙 예시 팝업 — [📸 사진 첨부 예시] / [📋 기준 예시] 탭
+// 사진 출처: 2. 관리감독자 업무수행평가 가이드.pptx 슬라이드 4~10
+// ============================================================
+const PHOTO_EX_DIR = 'assets/photo_examples/';
+const PHOTO_EX = {
+  q01: { scope: 'some', cases: [
+    { title: 'E/V·E/S·리프트가 <b>있는</b> 매장', photos: [['q01_1.jpg', '안전검사 합격증명서 · 위험기계 QR']] },
+    { title: '해당 설비가 <b>없는</b> 매장 (예시)', photos: [['q01_2.jpg', '시설 점검 일지'], ['q01_3.jpg', '소화기 점검표']] },
+  ]},
+  q02: { scope: 'all', cases: [ { photos: [['q02_1.jpg', '안전보호구 지급대장']] } ] },
+  q03: { scope: 'all', cases: [
+    { title: '재해가 <b>발생한</b> 매장', photos: [['q03_1.jpg', '수시위험성평가 공유 서명록']] },
+    { title: '재해가 <b>없는</b> 매장', none: "<b>'상'</b> 체크 후 사진 <b>첨부 안 해도 됩니다</b>" },
+  ]},
+  q04: { scope: 'all', cases: [ { photos: [['q04_1.jpg', '통로 확보 사진'], ['q04_2.jpg', '매장 순회 점검 일지']] } ] },
+  q05: { scope: 'all', tip: '📱 <b>비상훈련 실시내역 URL</b>에서 결과 화면을 캡처해 첨부',
+         cases: [ { photos: [['q05_1.jpg', '훈련 결과 화면 캡처'], ['q05_2.jpg', '훈련 실시 사진']] } ],
+         after: "2인 이하 매장·유통행사점은 제외 대상 → <b>'상'</b> 체크" },
+  q06: { scope: 'all', tip: '📱 <b>위험성평가 실시 URL</b>에서 결과 화면을 캡처해 첨부',
+         cases: [ { photos: [['q06_1.jpg', '위험성평가 결과 요약 화면'], ['q06_2.jpg', '참여 내역 화면']] } ] },
+  q07: { scope: 'all', cases: [ { photos: [['q07_1.jpg', '안전보건 서류 보관철'], ['q07_2.jpg', '안전보건 게시판']] } ] },
+};
+
+function openExPopup(qid) {
   const existing = document.getElementById('ex-popup');
   if (existing) existing.remove();
+
+  const idx  = EVAL_ITEMS.findIndex(i => i.id === qid);
+  const item = EVAL_ITEMS[idx];
+  const ex   = PHOTO_EX[qid];
+  const title = (FAQ[qid] && FAQ[qid].title) || item.title.replace(/\n/g, ' ');
+
+  // 이 항목의 사진 목록 (크게 보기에서 좌우로 넘기기용)
+  const flat = [];
+  const caseHtml = !ex ? '' : ex.cases.map((c, ci) => {
+    const head = c.title ? `<div class="pe-case-t"><span class="pe-k">${String.fromCharCode(65 + ci)}</span>${c.title}</div>` : '';
+    if (c.none) return `<div class="pe-case">${head}<div class="pe-none">${c.none}</div></div>`;
+    const cells = c.photos.map(([file, label]) => {
+      const n = flat.push({ src: PHOTO_EX_DIR + file, label }) - 1;
+      return `<button type="button" class="pe-ph" data-n="${n}">
+                <img src="${PHOTO_EX_DIR + file}" alt="${label}" loading="lazy">
+                <span class="pe-zoom">🔍</span><span class="pe-lb">${label}</span>
+              </button>`;
+    }).join('');
+    return `<div class="pe-case${c.title ? '' : ' plain'}">${head}<div class="pe-grid${c.photos.length === 1 ? ' one' : ''}">${cells}</div></div>`;
+  }).join('');
 
   const popup = document.createElement('div');
   popup.id = 'ex-popup';
   popup.className = 'ex-popup';
   popup.innerHTML = `
-    <div class="ex-popup-inner">
-      <button class="ex-popup-close" onclick="document.getElementById('ex-popup').remove()">✕</button>
-      <img src="${src}" alt="증빙 예시" onerror="this.src=''">
+    <div class="pe-pop">
+      <div class="pe-top">
+        <span class="pe-title">${idx + 1}번 · ${title}</span>
+        <button type="button" class="pe-x" data-act="close">✕</button>
+      </div>
+      <div class="pe-tabs">
+        <button type="button" class="pe-tab on" data-tab="photo">📸 사진 첨부 예시</button>
+        <button type="button" class="pe-tab" data-tab="guide">📋 기준 예시</button>
+      </div>
+      <div class="pe-body">
+        <div class="pe-pane" data-pane="photo">
+          <div class="pe-head">이 사진을 첨부해 주세요</div>
+          <span class="pe-scope ${ex && ex.scope === 'some' ? 'some' : 'all'}">${ex && ex.scope === 'some' ? '해당 매장만' : '모든 매장'}</span>
+          ${ex && ex.tip ? `<div class="pe-tip">${ex.tip}</div>` : ''}
+          ${caseHtml}
+          ${ex && ex.after ? `<div class="pe-tip">${ex.after}</div>` : ''}
+        </div>
+        <div class="pe-pane" data-pane="guide" hidden>
+          <img class="pe-guide-img" src="assets/examples/example_${idx + 1}.png" alt="기준 예시">
+        </div>
+      </div>
+      <div class="pe-foot">
+        <button type="button" class="btn btn-primary btn-full" data-act="attach">📎 바로 사진 첨부하기</button>
+      </div>
     </div>`;
-  // 배경 탭으로도 닫기
-  popup.addEventListener('click', e => { if (e.target === popup) popup.remove(); });
+
+  popup.addEventListener('click', e => {
+    if (e.target === popup) return popup.remove();
+    const t = e.target.closest('[data-act],[data-tab],[data-n]');
+    if (!t) return;
+    if (t.dataset.act === 'close') return popup.remove();
+    if (t.dataset.act === 'attach') { popup.remove(); return openPhotoSheet(qid); }
+    if (t.dataset.tab) {
+      popup.querySelectorAll('.pe-tab').forEach(b => b.classList.toggle('on', b === t));
+      popup.querySelectorAll('.pe-pane').forEach(p => { p.hidden = p.dataset.pane !== t.dataset.tab; });
+      popup.querySelector('.pe-body').scrollTop = 0;
+      return;
+    }
+    if (t.dataset.n != null) openPhotoZoom(flat, Number(t.dataset.n));
+  });
   document.body.appendChild(popup);
+}
+
+// 사진 크게 보기 (좌우 버튼 / 밀어서 넘기기)
+function openPhotoZoom(list, start) {
+  let i = start;
+  const z = document.createElement('div');
+  z.className = 'pe-zoom-ov';
+  z.innerHTML = `
+    <button type="button" class="pe-zx">✕</button>
+    ${list.length > 1 ? '<button type="button" class="pe-nav prev">‹</button><button type="button" class="pe-nav next">›</button>' : ''}
+    <img class="pe-zimg" alt="">
+    <div class="pe-zlb"></div>`;
+  const img = z.querySelector('.pe-zimg'), lb = z.querySelector('.pe-zlb');
+  const render = () => {
+    img.src = list[i].src; img.alt = list[i].label;
+    lb.textContent = list[i].label + (list.length > 1 ? `  (${i + 1}/${list.length})` : '');
+  };
+  const go = d => { i = (i + d + list.length) % list.length; render(); };
+  z.addEventListener('click', e => {
+    if (e.target.closest('.pe-nav.prev')) return go(-1);
+    if (e.target.closest('.pe-nav.next')) return go(1);
+    if (e.target === img) return;
+    z.remove();
+  });
+  let sx = null;
+  z.addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true });
+  z.addEventListener('touchend', e => {
+    if (sx == null || list.length < 2) return;
+    const dx = e.changedTouches[0].clientX - sx; sx = null;
+    if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1);
+  });
+  render();
+  document.body.appendChild(z);
 }
 
 function pickLevel(btn) {
