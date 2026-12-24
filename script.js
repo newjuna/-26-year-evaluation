@@ -45,7 +45,6 @@ let orgTree = {};
 let answers = {};
 let currentIdx = 0;
 let selectedOrg = { hq:'', dept:'', team:'', store:'' };
-let selectedHalf = '';   // '상반기' | '하반기'
 let signCanvas, signCtx, isDrawing = false, hasSigned = false;
 let orgLoaded = false;
 let guideStepsAllShown = false;
@@ -55,39 +54,16 @@ let guideStepsAllShown = false;
 // ============================================================
 document.addEventListener('DOMContentLoaded', () => {
   // 서명 화면 제거했으므로 initSignCanvas 호출 안 함
-  // 평가 기간 기본값: 현재 월 기준 (1~6월 상반기, 7~12월 하반기). 사용자가 바꿀 수 있음
-  setHalf(new Date().getMonth() >= 6 ? '하반기' : '상반기');
   startGuideAndLoad();
   // 임시저장 확인 (가이드 스텝 다 나온 뒤 약간 늦게)
   setTimeout(checkDraft, 3500);
 });
 
 // ============================================================
-// 가이드 팝업 — 처음 접속한 기기에서만 자동 표시
-// 이후에는 상단 '가이드' 버튼으로만 열림
+// 가이드 팝업 — org.json은 빠르게 로드되므로 즉시 표시
 // ============================================================
-const GUIDE_SEEN_KEY = 'daiso_eval_guide_seen_v1';
-
-function isGuideSeen() {
-  try { return !!localStorage.getItem(GUIDE_SEEN_KEY); } catch(_) { return false; }
-}
-function markGuideSeen() {
-  try { localStorage.setItem(GUIDE_SEEN_KEY, '1'); } catch(_) {}
-}
-
 function startGuideAndLoad() {
   loadOrgTree();  // GitHub assets/org.json 로드 (거의 즉시)
-
-  if (isGuideSeen()) {
-    // 이미 본 사용자: 팝업은 숨겨진 상태. 다시 열 때 바로 보이도록 스텝만 미리 표시
-    [0,1,2,3].forEach(i => {
-      const el = document.getElementById(`gs-${i}`);
-      if (el) { el.classList.remove('guide-step-hidden'); el.classList.add('guide-step-visible'); }
-    });
-    guideStepsAllShown = true;
-    tryActivateGuideBtn();
-    return;
-  }
 
   // 스텝 4개를 0.6초 간격으로 순차 등장 (팝업 등장 후 0.4초 뒤 시작)
   [0,1,2,3].forEach(i => {
@@ -107,19 +83,6 @@ function tryActivateGuideBtn() {
 
 function closeGuide() {
   document.getElementById('guide-overlay').style.display = 'none';
-  markGuideSeen();
-}
-
-// 상단 '가이드' 버튼 — 언제든 다시 보기
-function openGuide() {
-  [0,1,2,3].forEach(i => {
-    const el = document.getElementById(`gs-${i}`);
-    if (el) { el.classList.remove('guide-step-hidden'); el.classList.add('guide-step-visible'); }
-  });
-  guideStepsAllShown = true;
-  const btn = document.getElementById('guide-btn');
-  if (btn) { btn.disabled = false; btn.textContent = '확인'; }
-  document.getElementById('guide-overlay').style.display = 'flex';
 }
 
 // ============================================================
@@ -136,21 +99,6 @@ async function loadOrgTree() {
   }
   orgLoaded = true;
   tryActivateGuideBtn();
-}
-
-// ============================================================
-// 평가 기간(상/하반기) 선택
-// ============================================================
-function setHalf(half) {
-  selectedHalf = (half === '상반기' || half === '하반기') ? half : '';
-  document.querySelectorAll('.half-btn').forEach(b => {
-    b.classList.toggle('sel', b.dataset.half === selectedHalf);
-  });
-}
-
-function selectHalf(btn) {
-  setHalf(btn.dataset.half);
-  checkReady();  // 반기가 바뀌면 중복 여부도 다시 확인
 }
 
 // ============================================================
@@ -244,18 +192,13 @@ function fillSelect(id, opts, placeholder) {
 }
 
 function show(id) { const el = document.getElementById(id); if (el) el.style.display = ''; }
-// 사용자가 입력한 글자를 화면(innerHTML)에 넣을 때 태그로 해석되지 않게 변환
-function escHtml(s) {
-  return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
-}
 function hide(id) { const el = document.getElementById(id); if (el) el.style.display = 'none'; }
 
 // ============================================================
 // 시작 버튼 활성화 조건
 // ============================================================
 function checkReady() {
-  const ok = selectedHalf &&
-             selectedOrg.hq && selectedOrg.dept && selectedOrg.team &&
+  const ok = selectedOrg.hq && selectedOrg.dept && selectedOrg.team &&
              selectedOrg.store &&
              document.getElementById('inp-empid')?.value.trim() &&
              document.getElementById('inp-name')?.value.trim();
@@ -263,69 +206,32 @@ function checkReady() {
   if (btn) btn.disabled = !ok;
 
   const empNum = document.getElementById('inp-empid')?.value.trim();
-  if (ok && empNum) {
-    checkDuplicate('AD' + empNum, selectedOrg.store, selectedHalf);
-  } else {
-    // 입력이 덜 된 상태: 진행 중인 확인은 무효화하고 이전 경고는 숨김
-    clearTimeout(dupTimer); dupSeq++;
-    const msg = document.getElementById('dup-msg');
-    if (msg) msg.style.display = 'none';
-  }
+  if (ok && empNum) checkDuplicate('AD' + empNum, selectedOrg.store);
 }
 
 let dupTimer = null;
-let dupSeq = 0;   // 가장 최근 입력에 대한 응답만 반영하기 위한 번호
-
-// 서버에 중복 여부 확인: true(중복) / false(없음) / null(확인 실패)
-async function fetchDuplicate(empId, store, half) {
-  try {
-    const res = await fetch(`${GAS_URL}?mode=duplicate&empId=${encodeURIComponent(empId)}&store=${encodeURIComponent(store)}&half=${encodeURIComponent(half)}`);
-    const json = await res.json();
-    return json.ok ? !!json.isDuplicate : null;
-  } catch(_) { return null; }
-}
-
-function applyDupResult(isDup, empId, store, half) {
-  const msg = document.getElementById('dup-msg');
-  const btn = document.getElementById('btn-start');
-  if (isDup === true) {
-    msg.textContent = `⚠️ [${half}] "${store}" / ${empId}로 이미 제출된 평가가 있습니다.`;
-    msg.style.display = 'block';
-    if (btn) btn.disabled = true;
-  } else {
-    msg.style.display = 'none';
-  }
-}
-
-function checkDuplicate(empId, store, half) {
+function checkDuplicate(empId, store) {
   clearTimeout(dupTimer);
-  const seq = ++dupSeq;
   dupTimer = setTimeout(async () => {
-    const isDup = await fetchDuplicate(empId, store, half);
-    if (seq !== dupSeq) return;   // 그 사이 입력이 바뀌었으면 이 응답은 버림
-    applyDupResult(isDup, empId, store, half);
+    try {
+      const res = await fetch(`${GAS_URL}?mode=duplicate&empId=${encodeURIComponent(empId)}&store=${encodeURIComponent(store)}`);
+      const json = await res.json();
+      const msg = document.getElementById('dup-msg');
+      if (json.ok && json.isDuplicate) {
+        msg.textContent = `⚠️ "${store}" / ${empId}로 이미 제출된 평가가 있습니다.`;
+        msg.style.display = 'block';
+        document.getElementById('btn-start').disabled = true;
+      } else {
+        msg.style.display = 'none';
+      }
+    } catch(_) {}
   }, 600);
 }
 
 // ============================================================
-// 평가 시작 — 시작 직전에 중복 여부를 한 번 더 확인
-// (확인이 끝나기 전에 눌러서, 사진을 다 올린 뒤에야 중복으로 막히는 일 방지)
+// 평가 시작
 // ============================================================
-async function startEval() {
-  const btn   = document.getElementById('btn-start');
-  const empId = 'AD' + (document.getElementById('inp-empid')?.value.trim() || '');
-  const store = selectedOrg.store, half = selectedHalf;
-  if (btn) {
-    if (btn.dataset.busy === '1') return;
-    btn.dataset.busy = '1'; btn.disabled = true;
-    btn.dataset.label = btn.dataset.label || btn.innerHTML;
-    btn.innerHTML = '확인 중...';
-  }
-  clearTimeout(dupTimer); dupSeq++;
-  const isDup = await fetchDuplicate(empId, store, half);
-  if (btn) { btn.innerHTML = btn.dataset.label; btn.dataset.busy = ''; btn.disabled = false; }
-  if (isDup === true) { applyDupResult(true, empId, store, half); return; }
-
+function startEval() {
   answers = {};
   EVAL_ITEMS.forEach(item => { answers[item.id] = { score: null, photoUrl: '', photoUrls: [], photoPreviews: [], memo: '' }; });
   currentIdx = 0;
@@ -334,7 +240,6 @@ async function startEval() {
   updateProgress();
   updateNav();
   saveDraft();
-  maybeAutoFaq(EVAL_ITEMS[0].id);
 }
 
 // ============================================================
@@ -365,9 +270,8 @@ function buildCards() {
       <div class="card-body">
         <div class="criteria-box">${criteria}</div>
         ${guideHtml}
-        ${FAQ[item.id] ? `<button type="button" class="faq-btn" onclick="openFaq('${item.id}')">💬 자주 묻는 질문 <span class="faq-dot">필독</span></button>` : ''}
         <div class="action-row two-col">
-          <button type="button" class="action-btn ex-btn" onclick="openExPopup('${item.id}')">
+          <button type="button" class="action-btn ex-btn" onclick="openExPopup('assets/examples/example_${idx+1}.png')">
             🖼 증빙 예시
           </button>
           <button type="button" class="action-btn photo-add-btn" onclick="openPhotoSheet('${item.id}')">
@@ -390,16 +294,6 @@ function buildCards() {
             하<span class="lv-pt">0점</span>
           </button>
         </div>
-        ${item.id === ICHK_QID ? `
-        <div class="ichk-box" id="ichk-box">
-          <div class="ichk-title">📅 상반기 통합점검일</div>
-          <div class="ichk-help">상반기에 통합점검을 받은 날짜를 선택해 주세요.</div>
-          <div class="ichk-row">
-            <input type="date" id="ichk-date" class="ichk-date" onchange="onIchkDate(this.value)">
-            <button type="button" id="ichk-none" class="ichk-none" onclick="onIchkNone()">안 받음</button>
-          </div>
-          <div class="ichk-status" id="ichk-status"></div>
-        </div>` : ''}
         <div class="memo-box" id="memo-box-${item.id}">
           <div class="memo-lbl" id="memo-lbl-${item.id}">📝 미흡 사유 (선택)</div>
           <textarea id="memo-${item.id}" rows="2" placeholder="간략히 적어주세요"
@@ -415,132 +309,22 @@ function toggleEx(qid) {
   w.classList.toggle('open');
 }
 
-// ============================================================
-// 증빙 예시 팝업 — [📸 사진 첨부 예시] / [📋 기준 예시] 탭
-// 사진 출처: 2. 관리감독자 업무수행평가 가이드.pptx 슬라이드 4~10
-// ============================================================
-const PHOTO_EX_DIR = 'assets/photo_examples/';
-const PHOTO_EX = {
-  q01: { scope: 'some', cases: [
-    { title: 'E/V·E/S·리프트가 <b>있는</b> 매장', photos: [['q01_1.jpg', '안전검사 합격증명서 · 위험기계 QR']] },
-    { title: '해당 설비가 <b>없는</b> 매장 (예시)', photos: [['q01_2.jpg', '시설 점검 일지'], ['q01_3.jpg', '소화기 점검표']] },
-  ]},
-  q02: { scope: 'all', cases: [ { photos: [['q02_1.jpg', '안전보호구 지급대장']] } ] },
-  q03: { scope: 'all', cases: [
-    { title: '재해가 <b>발생한</b> 매장', photos: [['q03_1.jpg', '수시위험성평가 공유 서명록']] },
-    { title: '재해가 <b>없는</b> 매장', none: "<b>'상'</b> 체크 후 사진 <b>첨부 안 해도 됩니다</b>" },
-  ]},
-  q04: { scope: 'all', cases: [ { photos: [['q04_1.jpg', '통로 확보 사진'], ['q04_2.jpg', '매장 순회 점검 일지']] } ] },
-  q05: { scope: 'all', tip: '📱 <b>비상훈련 실시내역 URL</b>에서 결과 화면을 캡처해 첨부',
-         cases: [ { photos: [['q05_1.jpg', '훈련 결과 화면 캡처'], ['q05_2.jpg', '훈련 실시 사진']] } ],
-         after: "2인 이하 매장·유통행사점은 제외 대상 → <b>'상'</b> 체크" },
-  q06: { scope: 'all', tip: '📱 <b>위험성평가 실시 URL</b>에서 결과 화면을 캡처해 첨부',
-         cases: [ { photos: [['q06_1.jpg', '위험성평가 결과 요약 화면'], ['q06_2.jpg', '참여 내역 화면']] } ] },
-  q07: { scope: 'all', cases: [ { photos: [['q07_1.jpg', '안전보건 서류 보관철'], ['q07_2.jpg', '안전보건 게시판']] } ] },
-};
-
-function openExPopup(qid) {
+function openExPopup(src) {
+  // 이미 팝업 있으면 제거
   const existing = document.getElementById('ex-popup');
   if (existing) existing.remove();
-
-  const idx  = EVAL_ITEMS.findIndex(i => i.id === qid);
-  const item = EVAL_ITEMS[idx];
-  const ex   = PHOTO_EX[qid];
-  const title = (FAQ[qid] && FAQ[qid].title) || item.title.replace(/\n/g, ' ');
-
-  // 이 항목의 사진 목록 (크게 보기에서 좌우로 넘기기용)
-  const flat = [];
-  const caseHtml = !ex ? '' : ex.cases.map((c, ci) => {
-    const head = c.title ? `<div class="pe-case-t"><span class="pe-k">${String.fromCharCode(65 + ci)}</span>${c.title}</div>` : '';
-    if (c.none) return `<div class="pe-case">${head}<div class="pe-none">${c.none}</div></div>`;
-    const cells = c.photos.map(([file, label]) => {
-      const n = flat.push({ src: PHOTO_EX_DIR + file, label }) - 1;
-      return `<button type="button" class="pe-ph" data-n="${n}">
-                <img src="${PHOTO_EX_DIR + file}" alt="${label}" loading="lazy">
-                <span class="pe-zoom">🔍</span><span class="pe-lb">${label}</span>
-              </button>`;
-    }).join('');
-    return `<div class="pe-case${c.title ? '' : ' plain'}">${head}<div class="pe-grid${c.photos.length === 1 ? ' one' : ''}">${cells}</div></div>`;
-  }).join('');
 
   const popup = document.createElement('div');
   popup.id = 'ex-popup';
   popup.className = 'ex-popup';
   popup.innerHTML = `
-    <div class="pe-pop">
-      <div class="pe-top">
-        <span class="pe-title">${idx + 1}번 · ${title}</span>
-        <button type="button" class="pe-x" data-act="close">✕</button>
-      </div>
-      <div class="pe-tabs">
-        <button type="button" class="pe-tab on" data-tab="photo">📸 사진 첨부 예시</button>
-        <button type="button" class="pe-tab" data-tab="guide">📋 기준 예시</button>
-      </div>
-      <div class="pe-body">
-        <div class="pe-pane" data-pane="photo">
-          <div class="pe-head">이 사진을 첨부해 주세요</div>
-          <span class="pe-scope ${ex && ex.scope === 'some' ? 'some' : 'all'}">${ex && ex.scope === 'some' ? '해당 매장만' : '모든 매장'}</span>
-          ${ex && ex.tip ? `<div class="pe-tip">${ex.tip}</div>` : ''}
-          ${caseHtml}
-          ${ex && ex.after ? `<div class="pe-tip">${ex.after}</div>` : ''}
-        </div>
-        <div class="pe-pane" data-pane="guide" hidden>
-          <img class="pe-guide-img" src="assets/examples/example_${idx + 1}.png" alt="기준 예시">
-        </div>
-      </div>
-      <div class="pe-foot">
-        <button type="button" class="btn btn-primary btn-full" data-act="attach">📎 바로 사진 첨부하기</button>
-      </div>
+    <div class="ex-popup-inner">
+      <button class="ex-popup-close" onclick="document.getElementById('ex-popup').remove()">✕</button>
+      <img src="${src}" alt="증빙 예시" onerror="this.src=''">
     </div>`;
-
-  popup.addEventListener('click', e => {
-    if (e.target === popup) return popup.remove();
-    const t = e.target.closest('[data-act],[data-tab],[data-n]');
-    if (!t) return;
-    if (t.dataset.act === 'close') return popup.remove();
-    if (t.dataset.act === 'attach') { popup.remove(); return openPhotoSheet(qid); }
-    if (t.dataset.tab) {
-      popup.querySelectorAll('.pe-tab').forEach(b => b.classList.toggle('on', b === t));
-      popup.querySelectorAll('.pe-pane').forEach(p => { p.hidden = p.dataset.pane !== t.dataset.tab; });
-      popup.querySelector('.pe-body').scrollTop = 0;
-      return;
-    }
-    if (t.dataset.n != null) openPhotoZoom(flat, Number(t.dataset.n));
-  });
+  // 배경 탭으로도 닫기
+  popup.addEventListener('click', e => { if (e.target === popup) popup.remove(); });
   document.body.appendChild(popup);
-}
-
-// 사진 크게 보기 (좌우 버튼 / 밀어서 넘기기)
-function openPhotoZoom(list, start) {
-  let i = start;
-  const z = document.createElement('div');
-  z.className = 'pe-zoom-ov';
-  z.innerHTML = `
-    <button type="button" class="pe-zx">✕</button>
-    ${list.length > 1 ? '<button type="button" class="pe-nav prev">‹</button><button type="button" class="pe-nav next">›</button>' : ''}
-    <img class="pe-zimg" alt="">
-    <div class="pe-zlb"></div>`;
-  const img = z.querySelector('.pe-zimg'), lb = z.querySelector('.pe-zlb');
-  const render = () => {
-    img.src = list[i].src; img.alt = list[i].label;
-    lb.textContent = list[i].label + (list.length > 1 ? `  (${i + 1}/${list.length})` : '');
-  };
-  const go = d => { i = (i + d + list.length) % list.length; render(); };
-  z.addEventListener('click', e => {
-    if (e.target.closest('.pe-nav.prev')) return go(-1);
-    if (e.target.closest('.pe-nav.next')) return go(1);
-    if (e.target === img) return;
-    z.remove();
-  });
-  let sx = null;
-  z.addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true });
-  z.addEventListener('touchend', e => {
-    if (sx == null || list.length < 2) return;
-    const dx = e.changedTouches[0].clientX - sx; sx = null;
-    if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1);
-  });
-  render();
-  document.body.appendChild(z);
 }
 
 function pickLevel(btn) {
@@ -552,37 +336,24 @@ function pickLevel(btn) {
   const memoLbl = document.getElementById(`memo-lbl-${qid}`);
   const memoInput = document.getElementById(`memo-${qid}`);
 
-  // 6번 위험성평가: '상'/'중' → 상반기 통합점검일 입력, '하' → 미흡 사유 메모
-  if (qid === ICHK_QID) {
+  // q06(위험성평가)은 상/중/하 모두 메모 표시, 나머지는 '하'만
+  if (qid === 'q06') {
+    mb.classList.add('open');
     if (lv === '하') {
-      // 통합점검일만 지우고, 미흡 사유는 입력칸에 적힌 내용을 그대로 유지 ('하'를 두 번 눌러도 안 지워짐)
-      answers[qid].ichk = { date: '', none: false };
-      syncIchkMemo();
-      showIchk(false);
-      answers[qid].memo = memoInput.value;
       memoLbl.textContent = '📝 미흡 사유 (선택)';
       memoInput.placeholder = '간략히 적어주세요';
+    } else {
+      memoLbl.textContent = '📝 메모 (선택)';
+      memoInput.placeholder = '예) 통합점검 받은 경우 점검일자 기입 (26/5/4)';
+    }
+  } else {
+    if (lv === '하') {
       mb.classList.add('open');
     } else {
       mb.classList.remove('open');
+      answers[qid].memo = '';
       memoInput.value = '';
-      showIchk(true);
-      syncIchkMemo();
     }
-    updateProgress();
-    saveDraft();
-    return;
-  }
-
-  // 그 외 항목: '하' 선택 시에만 미흡 사유 메모 표시
-  if (lv === '하') {
-    memoLbl.textContent = '📝 미흡 사유 (선택)';
-    memoInput.placeholder = '간략히 적어주세요';
-    mb.classList.add('open');
-  } else {
-    mb.classList.remove('open');
-    answers[qid].memo = '';
-    memoInput.value = '';
   }
   updateProgress();
   saveDraft();
@@ -596,15 +367,8 @@ function goNext() {
     g.classList.remove('shake'); void g.offsetWidth; g.classList.add('shake');
     return;
   }
-  if (item.id === ICHK_QID && !isIchkValid()) { warnIchk(); return; }
   if (currentIdx < EVAL_ITEMS.length - 1) showCard(currentIdx + 1);
   else {
-    // 제출 전 최종 확인: 6번 통합점검일 미입력이면 6번으로 이동
-    if (!isIchkValid()) {
-      showCard(EVAL_ITEMS.findIndex(i => i.id === ICHK_QID));
-      warnIchk();
-      return;
-    }
     // 최종 제출 화면 진입 시 요약 정보 표시
     buildSubmitSummary();
     showScreen('screen-sign');
@@ -640,9 +404,8 @@ function buildSubmitSummary() {
       <span class="summary-grade" style="border-color:${gradeColor};color:${gradeColor}">${grade}</span>
     </div>
     <div class="summary-info">
-      <span>평가기간: ${escHtml(selectedHalf)}</span>
-      <span>${selectedOrg.hq === '본사' ? '팀' : '매장'}: ${escHtml(selectedOrg.store)}</span>
-      <span>${escHtml(document.getElementById('inp-name').value)}</span>
+      <span>${selectedOrg.hq === '본사' ? '팀' : '매장'}: ${selectedOrg.store}</span>
+      <span>${document.getElementById('inp-name').value}</span>
     </div>
     <div class="summary-items">${rows}</div>`;
 }
@@ -654,7 +417,6 @@ function showCard(idx) {
   window.scrollTo(0, 0);
   updateProgress();
   updateNav();
-  maybeAutoFaq(EVAL_ITEMS[idx].id);
 }
 
 function updateProgress() {
@@ -936,7 +698,7 @@ async function submitEval() {
           method: 'POST',
           body: JSON.stringify({
             action: 'uploadPhoto', base64, mimeType: 'image/jpeg',
-            empId, store, org, half: selectedHalf, questionId: qid, photoIndex: i + 1
+            empId, store, org, questionId: qid, photoIndex: i + 1
           })
         });
         const r = await res.json();
@@ -963,7 +725,7 @@ async function submitEval() {
       };
     });
     const payload = {
-      action: 'submit', org, empName, empId, store, half: selectedHalf,
+      action: 'submit', org, empName, empId, store,
       answers: cleanAnswers, userAgent: navigator.userAgent,
     };
     const res  = await fetch(GAS_URL, { method:'POST', body: JSON.stringify(payload) });
@@ -1088,7 +850,6 @@ function saveDraft() {
     const draft = {
       ts: Date.now(),
       selectedOrg: selectedOrg,
-      half: selectedHalf,
       empId: document.getElementById('inp-empid')?.value || '',
       empName: document.getElementById('inp-name')?.value || '',
       currentIdx: currentIdx,
@@ -1103,7 +864,7 @@ function saveDraft() {
       const lite = JSON.parse(JSON.stringify(answers));
       Object.keys(lite).forEach(k => { if (lite[k].photoPreviews) lite[k].photoPreviews = []; });
       const draft = {
-        ts: Date.now(), selectedOrg, half: selectedHalf, currentIdx,
+        ts: Date.now(), selectedOrg, currentIdx,
         empId: document.getElementById('inp-empid')?.value || '',
         empName: document.getElementById('inp-name')?.value || '',
         answers: lite, started: true, photoDropped: true,
@@ -1143,7 +904,7 @@ function checkDraft() {
       <div class="confirm-icon">📝</div>
       <div class="confirm-title">작성하던 평가가 있어요</div>
       <div class="confirm-desc">
-        ${draft.half ? '[' + escHtml(draft.half) + '] ' : ''}${escHtml(draft.selectedOrg?.store || '')} · ${escHtml(draft.empName || '')}<br>
+        ${draft.selectedOrg?.store || ''} · ${draft.empName || ''}<br>
         <span style="font-size:12px;color:#999">저장 시각: ${timeStr}</span>
         ${draft.photoDropped ? '<br><span style="font-size:11px;color:#E60012">※ 사진은 용량 문제로 복원되지 않습니다</span>' : ''}
       </div>
@@ -1163,14 +924,11 @@ function checkDraft() {
 }
 
 function restoreDraft(draft) {
-  // 가이드 팝업 닫기 (임시저장이 있다는 건 이미 이용한 사용자 → 다음부터 자동 표시 안 함)
+  // 가이드 팝업 닫기
   const guide = document.getElementById('guide-overlay');
   if (guide) guide.style.display = 'none';
-  markGuideSeen();
 
   selectedOrg = draft.selectedOrg || { hq:'', dept:'', team:'', store:'' };
-  // 반기 정보가 없는 임시저장 = 이전 버전(상반기 전용)에서 만든 것 → 상반기로 복원
-  setHalf(draft.half || '상반기');
   answers = draft.answers || {};
   // photoPreviews 누락 방어
   EVAL_ITEMS.forEach(item => {
@@ -1194,285 +952,14 @@ function restoreDraft(draft) {
       if (btn) {
         btn.classList.add('sel');
         const mb = document.getElementById(`memo-box-${item.id}`);
-        if (a.score === '하' && mb) mb.classList.add('open');
+        if (item.id === 'q06') { if (mb) mb.classList.add('open'); }
+        else if (a.score === '하' && mb) mb.classList.add('open');
       }
     }
-    if (a.memo && !(item.id === ICHK_QID && a.score !== '하')) {
-      const mi = document.getElementById(`memo-${item.id}`); if (mi) mi.value = a.memo;
-    }
+    if (a.memo) { const mi = document.getElementById(`memo-${item.id}`); if (mi) mi.value = a.memo; }
     renderPhotoPreviews(item.id);
   });
-  restoreIchkUI();
 
   showScreen('screen-eval');
   showCard(currentIdx);
-}
-
-// ============================================================
-// 자주 묻는 질문 팝업 (1·3·5·6번 항목)
-// - 항목 진입 시 자동 표시, 같은 항목은 30분 동안 다시 자동 표시 안 함
-// - 카드의 [💬 자주 묻는 질문] 버튼으로 언제든 다시 보기
-// ============================================================
-const FAQ = {
-  q01: { title: '기계·기구 설비 점검', qa: [
-    ['어떤 매장이 작성하나요?', 'E/V(승강기), E/S(에스컬레이터), 리프트 등 <b>안전인증 대상 설비를 보유한 매장</b>만 점검 이력을 작성합니다.'],
-    ['해당 설비가 없는 매장은요?', '<b>\'상\'</b>으로 체크하고, <b>소화기 또는 콘센트 커버 설치 사진</b> 등을 첨부해 주세요.'],
-  ]},
-  q03: { title: '산업재해 보고 및 응급조치', qa: [
-    ['어떤 사진을 올리나요?', '<b>사고경위서 사진 1장</b> 또는 <b>수시위험성평가 공유 서명록 사진 1장</b>을 첨부해 주세요.'],
-    ['재해가 없었던 매장은요?', '그냥 <b>\'상\'</b>으로 체크하면 됩니다.'],
-  ]},
-  q05: { title: '안전·보건관리자 협조', qa: [
-    ['비상대응훈련 제외 대상이 있나요?', '<b>2인 이하 매장</b>, <b>유통행사점</b>은 제외 대상입니다.<br>제외 대상 매장은 <b>\'상\'</b>으로 체크해 주세요.'],
-  ]},
-  q06: { title: '위험성평가 참여 및 실행', qa: [
-    ['무엇을 작성하나요?', '위험성평가는 <b>상·하반기 실적을 모두</b> 작성합니다.'],
-    ['하반기 실적은요?', '하반기에 <b>실행한 내역을 촬영</b>해 사진으로 첨부해 주세요.'],
-    ['상반기 실적은요?', '<b>\'상\' 또는 \'중\'</b>을 누르면 나오는 칸에 <b>상반기 통합점검 받은 날짜</b>를 적어주세요.<br>통합점검을 받지 않았다면 <b>[안 받음]</b>을 눌러주세요.'],
-  ]},
-};
-const FAQ_SEEN_KEY  = 'daiso_eval_faq_seen_v1';
-const FAQ_REPEAT_MS = 30 * 60 * 1000;   // 30분
-
-function getFaqSeen() {
-  try { return JSON.parse(localStorage.getItem(FAQ_SEEN_KEY) || '{}'); } catch(_) { return {}; }
-}
-function markFaqSeen(qid) {
-  try { const s = getFaqSeen(); s[qid] = Date.now(); localStorage.setItem(FAQ_SEEN_KEY, JSON.stringify(s)); } catch(_) {}
-}
-function maybeAutoFaq(qid) {
-  if (!FAQ[qid]) return;
-  const last = getFaqSeen()[qid] || 0;
-  if (Date.now() - last < FAQ_REPEAT_MS) return;
-  openFaq(qid, true);
-}
-
-function openFaq(qid, auto) {
-  const f = FAQ[qid];
-  if (!f) return;
-  const old = document.getElementById('faq-overlay');
-  if (old) old.remove();
-  const no = EVAL_ITEMS.findIndex(i => i.id === qid) + 1;
-  const pop = document.createElement('div');
-  pop.id = 'faq-overlay';
-  pop.className = 'faq-overlay';
-  pop.innerHTML = `
-    <div class="faq-pop">
-      <div class="faq-head">
-        <div class="faq-kicker">💬 자주 묻는 질문 · 항목 ${no}</div>
-        <div class="faq-title">${f.title}</div>
-      </div>
-      <div class="faq-body">
-        ${f.qa.map(([q, a]) => `<div class="faq-qa"><div class="faq-q">${q}</div><div class="faq-a">${a}</div></div>`).join('')}
-      </div>
-      <div class="faq-foot">
-        ${auto ? '<div class="faq-note">이 안내는 30분 동안 다시 뜨지 않아요</div>' : ''}
-        <button type="button" class="btn btn-primary btn-full" id="faq-ok">확인했습니다</button>
-      </div>
-    </div>`;
-  document.body.appendChild(pop);
-  document.getElementById('faq-ok').onclick = () => { markFaqSeen(qid); pop.remove(); };
-}
-
-// ============================================================
-// 6번 위험성평가 — 상반기 통합점검일 ('상'/'중' 선택 시 필수)
-// 저장: answers.q06.ichk = { date:'YYYY-MM-DD', none:true|false }
-//       answers.q06.memo = "상반기 통합점검일: 2026-05-04" | "상반기 통합점검: 안 받음"
-//       → 시트 q06_메모 열, PDF '평가의견'에 그대로 표시됨 (서버 수정 불필요)
-// ============================================================
-const ICHK_QID = 'q06';
-
-function getIchk() {
-  const a = answers[ICHK_QID];
-  if (!a) return { date: '', none: false };
-  if (!a.ichk) a.ichk = { date: '', none: false };
-  return a.ichk;
-}
-function showIchk(v) {
-  const box = document.getElementById('ichk-box');
-  if (box) box.classList.toggle('open', v);
-}
-function isIchkValid() {
-  const a = answers[ICHK_QID];
-  if (!a || (a.score !== '상' && a.score !== '중')) return true;
-  const c = getIchk();
-  return !!(c.date || c.none);
-}
-function syncIchkMemo() {
-  const a = answers[ICHK_QID];
-  if (!a) return;
-  const c = getIchk();
-  a.memo = c.none ? '상반기 통합점검: 안 받음' : c.date ? '상반기 통합점검일: ' + c.date : '';
-  const dateEl = document.getElementById('ichk-date');
-  const noneEl = document.getElementById('ichk-none');
-  const st     = document.getElementById('ichk-status');
-  if (dateEl) dateEl.value = c.date || '';
-  if (noneEl) noneEl.classList.toggle('sel', !!c.none);
-  if (st) {
-    st.className = 'ichk-status' + (a.memo ? ' ok' : '');
-    st.textContent = a.memo ? '✓ ' + a.memo : '';
-  }
-}
-function onIchkDate(v) {
-  const c = getIchk();
-  c.date = v || '';
-  if (c.date) c.none = false;
-  syncIchkMemo();
-  saveDraft();
-}
-function onIchkNone() {
-  const c = getIchk();
-  c.none = !c.none;
-  if (c.none) c.date = '';
-  syncIchkMemo();
-  saveDraft();
-}
-function clearIchk() {
-  const a = answers[ICHK_QID];
-  if (!a) return;
-  a.ichk = { date: '', none: false };
-  syncIchkMemo();
-  a.memo = '';
-  showIchk(false);
-}
-function warnIchk() {
-  const box = document.getElementById('ichk-box');
-  const st  = document.getElementById('ichk-status');
-  if (st) { st.className = 'ichk-status err'; st.textContent = "⚠ 상반기 통합점검일을 입력하거나 '안 받음'을 눌러주세요."; }
-  if (box) { box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake'); }
-}
-function restoreIchkUI() {
-  const a = answers[ICHK_QID];
-  if (a && (a.score === '상' || a.score === '중')) { showIchk(true); syncIchkMemo(); }
-}
-
-// ============================================================
-// 정정(반려) 요청 — 담당자 팀즈로 알림 (Apps Script 경유)
-// 팀즈 연결 주소는 Apps Script '스크립트 속성'에만 저장 (이 파일에는 없음)
-// ============================================================
-const FIX_REASONS = ['점수 잘못 선택', '사진 잘못 첨부', '소속·매장 잘못 입력', '기타'];
-
-function openFixRequest(from) {
-  const old = document.getElementById('fix-overlay');
-  if (old) old.remove();
-
-  const store   = selectedOrg.store || document.getElementById('inp-store')?.value.trim() || '';
-  const empName = document.getElementById('inp-name')?.value.trim() || '';
-  const empNum  = (document.getElementById('inp-empid')?.value.trim() || '').replace(/^AD/i, '');
-  let half   = selectedHalf || '하반기';
-  let reason = '';
-
-  const ov = document.createElement('div');
-  ov.id = 'fix-overlay';
-  ov.className = 'fix-overlay';
-  ov.innerHTML = `
-    <div class="fix-sheet">
-      <div class="fix-title">정정 요청</div>
-      <div class="fix-sub">담당자(안전보건팀)에게 바로 전달됩니다.<br>확인 후 기존 제출을 삭제하면 다시 제출할 수 있어요.</div>
-
-      <div class="field-label">평가 기간</div>
-      <div class="hq-grid fix-half">
-        <button type="button" class="half-btn" data-half="상반기">상반기</button>
-        <button type="button" class="half-btn" data-half="하반기">하반기</button>
-      </div>
-
-      <div class="field-label">매장명 <span class="req">*</span></div>
-      <input type="text" id="fix-store" class="text-input" maxlength="50" placeholder="매장명 (본사는 팀명)" autocomplete="off">
-
-      <div class="fix-two">
-        <div>
-          <div class="field-label">성명 <span class="req">*</span></div>
-          <input type="text" id="fix-name" class="text-input" maxlength="30" placeholder="이름" autocomplete="off">
-        </div>
-        <div>
-          <div class="field-label">사번 <span class="req">*</span></div>
-          <div class="empid-box">
-            <span class="empid-ad">AD</span>
-            <input type="text" id="fix-empid" inputmode="numeric" maxlength="10" placeholder="숫자만" autocomplete="off">
-          </div>
-        </div>
-      </div>
-
-      <div class="field-label">사유 (선택)</div>
-      <div class="fix-chips">${FIX_REASONS.map(r => `<button type="button" class="fix-chip" data-r="${r}">${r}</button>`).join('')}</div>
-      <textarea id="fix-detail" class="fix-detail" rows="2" maxlength="300" placeholder="추가로 남길 내용 (선택)"></textarea>
-
-      <div id="fix-err" class="alert-msg" style="display:none;margin-bottom:10px"></div>
-      <div class="fix-btns">
-        <button type="button" class="btn btn-gray" id="fix-cancel">취소</button>
-        <button type="button" class="btn btn-primary" id="fix-send">요청 보내기</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-
-  document.getElementById('fix-store').value = store;
-  document.getElementById('fix-name').value  = empName;
-  document.getElementById('fix-empid').value = empNum;
-
-  const setFixHalf = h => {
-    half = h;
-    ov.querySelectorAll('.fix-half .half-btn').forEach(b => b.classList.toggle('sel', b.dataset.half === h));
-  };
-  setFixHalf(half);
-  ov.querySelectorAll('.fix-half .half-btn').forEach(b => { b.onclick = () => setFixHalf(b.dataset.half); });
-  ov.querySelectorAll('.fix-chip').forEach(b => {
-    b.onclick = () => {
-      reason = reason === b.dataset.r ? '' : b.dataset.r;
-      ov.querySelectorAll('.fix-chip').forEach(x => x.classList.toggle('sel', x.dataset.r === reason));
-    };
-  });
-  ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
-  document.getElementById('fix-cancel').onclick = () => ov.remove();
-
-  document.getElementById('fix-send').onclick = async () => {
-    const err  = document.getElementById('fix-err');
-    const send = document.getElementById('fix-send');
-    const s = document.getElementById('fix-store').value.trim();
-    const n = document.getElementById('fix-name').value.trim();
-    const e = document.getElementById('fix-empid').value.trim().replace(/^AD/i, '');
-    const showErr = m => { err.textContent = m; err.style.display = 'block'; };
-    if (!s || !n || !e) return showErr('매장명, 성명, 사번을 모두 입력해 주세요.');
-    if (!/^\d{1,10}$/.test(e)) return showErr('사번은 AD 뒤 숫자만 입력해 주세요.');
-    err.style.display = 'none';
-    send.disabled = true; send.textContent = '보내는 중...';
-    try {
-      const res = await fetch(GAS_URL, { method: 'POST', body: JSON.stringify({
-        action: 'fixRequest', half, store: s, empName: n, empId: 'AD' + e,
-        reason, detail: document.getElementById('fix-detail').value.trim(),
-        from: from === 'done' ? '제출 완료 화면' : '첫 화면',
-        userAgent: navigator.userAgent
-      })});
-      const json = await res.json();
-      if (!json.ok) {
-        send.disabled = false; send.textContent = '요청 보내기';
-        if (json.error === 'TOO_SOON') return showErr('같은 매장으로 방금 요청을 보내셨어요. 10분 뒤에 다시 시도해 주세요.');
-        if (json.error === 'BUSY')     return showErr('요청이 많아 잠시 후 다시 시도해 주세요.');
-        return showErr('전송에 실패했습니다. 잠시 후 다시 시도해 주세요. (' + (json.message || json.error || '서버 오류') + ')');
-      }
-      ov.remove();
-      showFixDone(json.notified !== false);
-    } catch(ex) {
-      send.disabled = false; send.textContent = '요청 보내기';
-      showErr('네트워크 오류로 전송하지 못했습니다. 잠시 후 다시 시도해 주세요.');
-    }
-  };
-}
-
-function showFixDone(notified) {
-  const pop = document.createElement('div');
-  pop.className = 'confirm-overlay';
-  const body = notified
-    ? `<div class="confirm-icon">📨</div>
-       <div class="confirm-title">정정 요청을 보냈어요</div>
-       <div class="confirm-desc">담당자가 확인 후 처리하면<br>다시 제출할 수 있습니다.<br>전화는 안 하셔도 돼요.</div>`
-    : `<div class="confirm-icon">📝</div>
-       <div class="confirm-title">요청이 접수됐어요</div>
-       <div class="confirm-desc">요청은 기록됐지만 담당자 알림이<br><b>전달되지 않았습니다.</b><br>안전보건팀 담당자에게 직접 알려주세요.</div>`;
-  pop.innerHTML = `
-    <div class="confirm-box">
-      ${body}
-      <button class="btn btn-primary btn-full" id="fix-done-ok">확인</button>
-    </div>`;
-  document.body.appendChild(pop);
-  document.getElementById('fix-done-ok').onclick = () => pop.remove();
 }
