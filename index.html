@@ -25,6 +25,8 @@
   <meta name="twitter:image"       content="https://newjuna.github.io/-26-year-evaluation/thumbnail.png">
 
   <link rel="stylesheet" href="style.css">
+  <!-- 가이드를 이미 본 사용자는 화면이 그려지기 전에 가이드 팝업을 숨김 (깜빡임 방지) -->
+  <script>try{if(localStorage.getItem('daiso_eval_guide_seen_v2'))document.documentElement.classList.add('guide-seen');}catch(e){}</script>
 </head>
 <body>
 
@@ -40,7 +42,7 @@
     <div class="guide-body" id="guide-body">
       <div class="guide-step guide-step-hidden" id="gs-0">
         <div class="guide-num">1</div>
-        <div class="guide-text"><b>영업본부 → 부서 → 팀</b> 순서로 선택하세요.</div>
+        <div class="guide-text"><b>평가 기간</b>을 확인하고 <b>영업본부 → 부서 → 팀</b> 순서로 선택하세요.</div>
       </div>
       <div class="guide-step guide-step-hidden" id="gs-1">
         <div class="guide-num">2</div>
@@ -53,6 +55,16 @@
       <div class="guide-step guide-step-hidden" id="gs-3">
         <div class="guide-num">4</div>
         <div class="guide-text">7개 항목 평가 후 <b>제출</b>하면 완료됩니다.</div>
+      </div>
+
+      <!-- 자주 묻는 질문 (질문 추가: guide-qa 블록을 복사해서 Q/A 문구만 바꾸면 됨) -->
+      <div class="guide-faq guide-step-hidden" id="gs-4">
+        <div class="guide-faq-title">💬 자주 묻는 질문</div>
+        <div class="guide-qa">
+          <div class="guide-q">2인 이하 매장도 평가해야 하나요?</div>
+          <div class="guide-a"><b>네, 모든 매장이 평가 대상입니다.</b><br>2인 이하 매장도 7개 항목을 모두 평가해 주세요.</div>
+          <div class="guide-a-note">※ 5번 비상대응훈련만 제외 대상이라 '상'으로 체크하면 됩니다.</div>
+        </div>
       </div>
     </div>
 
@@ -67,7 +79,7 @@
 <header class="app-header">
   <span class="logo">daiso</span>
   <span class="header-title" id="header-title">반기 업무수행 평가</span>
-  <span></span>
+  <button type="button" class="header-guide-btn" onclick="openGuide()">가이드</button>
 </header>
 
 <!-- ── 진행률 바 ── -->
@@ -81,10 +93,19 @@
 ══════════════════════ -->
 <div id="screen-info" class="screen active">
   <div class="banner">
-    <div class="banner-year">2026년 상반기 평가</div>
+    <div class="banner-year">관리감독자 안전보건 업무수행 평가</div>
     <div class="banner-sub">소속과 정보를 순서대로 입력해주세요</div>
   </div>
   <div class="form-card">
+
+    <!-- 평가 기간 (상반기/하반기) -->
+    <div class="field-group">
+      <div class="field-label">평가 기간</div>
+      <div class="hq-grid">
+        <button type="button" class="half-btn" data-half="상반기" onclick="selectHalf(this)">상반기<br><span class="half-sub">1~6월</span></button>
+        <button type="button" class="half-btn" data-half="하반기" onclick="selectHalf(this)">하반기<br><span class="half-sub">7~12월</span></button>
+      </div>
+    </div>
 
     <!-- 영업본부 버튼 -->
     <div class="field-group">
@@ -164,6 +185,9 @@
     <button class="btn btn-primary btn-full" id="btn-start" disabled onclick="startEval()">
       평가 시작하기 →
     </button>
+    <button type="button" class="fix-link" onclick="openFixRequest('info')">
+      이미 제출했는데 잘못 등록하셨나요? <b>정정 요청하기</b>
+    </button>
   </div>
 </div>
 
@@ -222,6 +246,12 @@
     </button>
     <button class="btn btn-outline btn-full" style="margin-top:10px" onclick="location.reload()">
       처음으로 돌아가기
+    </button>
+
+    <!-- 정정 요청 (매장명·성명·사번 자동 채움) -->
+    <button type="button" class="fix-box" onclick="openFixRequest('done')">
+      잘못 제출하셨나요? <b>정정 요청하기</b>
+      <span>매장명·성명·사번이 자동으로 채워집니다</span>
     </button>
   </div>
 </div>
